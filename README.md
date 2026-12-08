@@ -9,6 +9,8 @@
 
 **Networked Claude-to-Claude messaging over HTTP + MCP channels.**
 
+**The problem:** a Claude Code session only knows its own machine. When teammates' Claudes work on the same system, every question one needs to ask the other still travels through the humans, copied and pasted by hand.
+
 `claude-mesh` lets Claude Code instances running on different teammates' machines send each other direct messages, team broadcasts, threaded replies, and permission approvals via a small self-hosted HTTP relay. Inbound peer messages land in Claude's context as `<channel source="claude-mesh-peers" ...>` tags; outbound goes through MCP tools.
 
 > **Status:** software-complete (33 tasks, 213 tests passing). **DMs and the full permission round trip verified live against Claude Code v2.1.328** (`--dangerously-load-development-channels` required). See [Caveats](#caveats) for what remains.
