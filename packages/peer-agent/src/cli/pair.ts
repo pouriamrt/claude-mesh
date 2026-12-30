@@ -1,5 +1,6 @@
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
+import { ConfigSchema, type MeshConfig } from '../config.ts'
 
 export interface PairOpts {
   relayUrl: string
@@ -7,6 +8,7 @@ export interface PairOpts {
   deviceLabel: string
   home?: string
   fetch?: typeof globalThis.fetch
+  out?: (s: string) => void
 }
 
 interface PairResponse {
@@ -15,8 +17,14 @@ interface PairResponse {
   team: { id: string; name: string }
 }
 
+function readPrevious(cfgPath: string): MeshConfig | undefined {
+  try { return ConfigSchema.safeParse(JSON.parse(readFileSync(cfgPath, 'utf8'))).data }
+  catch { return undefined }
+}
+
 export async function runPair(opts: PairOpts): Promise<void> {
   const fetchImpl = opts.fetch ?? globalThis.fetch
+  const out = opts.out ?? ((s: string) => process.stdout.write(s + '\n'))
   const home = opts.home ?? process.env.HOME ?? process.env.USERPROFILE ?? '.'
 
   const res = await fetchImpl(new URL('/v1/auth/pair', opts.relayUrl), {
@@ -35,18 +43,22 @@ export async function runPair(opts: PairOpts): Promise<void> {
   try { chmodSync(tokenPath, 0o600) } catch { /* Windows */ }
 
   const cfgPath = join(dir, 'config.json')
+  const previous = readPrevious(cfgPath)
   const cfg = {
     relay_url: opts.relayUrl,
     token_path: tokenPath,
     self_handle: r.human.handle,
-    permission_relay: { enabled: false, routing: 'never_relay' },
-    presence: { auto_publish_cwd: true, auto_publish_branch: true, auto_publish_repo: true },
+    // Only for the same relay: approvals must never start flowing to a different team.
+    permission_relay: previous?.relay_url === opts.relayUrl
+      ? previous.permission_relay
+      : { enabled: false, routing: 'never_relay' },
+    presence: previous?.presence ?? { auto_publish_cwd: true, auto_publish_branch: true, auto_publish_repo: true },
     audit_log: join(dir, 'audit')
   }
   writeFileSync(cfgPath, JSON.stringify(cfg, null, 2))
   mkdirSync(cfg.audit_log, { recursive: true })
 
-  process.stdout.write(`OK Paired as "${r.human.handle}" on device "${opts.deviceLabel}"\n`)
-  process.stdout.write(`OK Bearer token saved to ${tokenPath} (chmod 600)\n`)
-  process.stdout.write(`OK Config written to ${cfgPath}\n`)
+  out(`OK Paired as "${r.human.handle}" on device "${opts.deviceLabel}"`)
+  out(`OK Bearer token saved to ${tokenPath} (chmod 600)`)
+  out(`OK Config written to ${cfgPath}`)
 }

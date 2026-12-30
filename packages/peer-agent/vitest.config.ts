@@ -14,12 +14,11 @@ export default defineConfig({
         // them here would just mock filesystem/stdin/fetch, which isn't
         // a useful signal.
         'src/index.ts',
-        'src/cli.ts',
+        'src/run-agent.ts',
         'src/cli/send.ts',
         'src/cli/admin.ts',
         'src/cli/pair.ts',
         'src/cli/respond.ts',
-        'src/mcp-registration.ts',
         // SSE client — reconnect loop with infinite fetch is better covered
         // by the e2e harness than a mock-heavy unit test.
         'src/stream.ts'

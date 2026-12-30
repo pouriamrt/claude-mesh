@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runPair } from './pair.ts'
@@ -37,5 +37,47 @@ describe('runPair', () => {
       relayUrl: 'https://mesh.example', pairCode: 'MESH-X', deviceLabel: 'l',
       home: workdir, fetch: fakeFetch as any
     })).rejects.toThrow(/code_expired/)
+  })
+
+  describe('re-pairing', () => {
+    const cfgPath = () => join(workdir, '.claude-mesh/config.json')
+    const readCfg = () => JSON.parse(readFileSync(cfgPath(), 'utf8'))
+    const pairWith = (relayUrl: string) => runPair({
+      relayUrl, pairCode: 'MESH-XXXX-XXXX-XXXX', deviceLabel: 'laptop', home: workdir, out: () => {},
+      fetch: (async () => new Response(JSON.stringify({
+        token: 'A'.repeat(43), human: { handle: 'bob', display_name: 'Bob' }, team: { id: 't1', name: 'acme' }
+      }), { status: 200 })) as any
+    })
+    const seed = (cfg: unknown) => {
+      mkdirSync(join(workdir, '.claude-mesh'), { recursive: true })
+      writeFileSync(cfgPath(), typeof cfg === 'string' ? cfg : JSON.stringify(cfg))
+    }
+    const old = {
+      relay_url: 'https://mesh.example', token_path: '/old/token', self_handle: 'old',
+      permission_relay: { enabled: true, routing: 'ask_team' },
+      presence: { auto_publish_cwd: false, auto_publish_branch: true, auto_publish_repo: true },
+    }
+
+    it('keeps settings when the relay is the same', async () => {
+      seed(old)
+      await pairWith('https://mesh.example')
+      expect(readCfg()).toMatchObject({
+        self_handle: 'bob', token_path: join(workdir, '.claude-mesh', 'token'),
+        permission_relay: { enabled: true, routing: 'ask_team' }, presence: { auto_publish_cwd: false },
+      })
+    })
+    it('turns permission relay off for a different relay but keeps presence', async () => {
+      seed(old)
+      await pairWith('https://other.example')
+      expect(readCfg()).toMatchObject({
+        relay_url: 'https://other.example',
+        permission_relay: { enabled: false, routing: 'never_relay' }, presence: { auto_publish_cwd: false },
+      })
+    })
+    it('falls back to defaults when the old config is unreadable', async () => {
+      seed('{not json')
+      await pairWith('https://mesh.example')
+      expect(readCfg()).toMatchObject({ permission_relay: { enabled: false }, presence: { auto_publish_cwd: true } })
+    })
   })
 })

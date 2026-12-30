@@ -9,6 +9,7 @@ npm-debug.log*
 dist/
 build/
 *.tsbuildinfo
+packages/cli/LICENSE
 
 # test / coverage
 coverage/
