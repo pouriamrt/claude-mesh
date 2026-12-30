@@ -34,14 +34,23 @@ upgrades.
 
 ## Operational defaults worth knowing
 
+- The dashboard signs in with a link that works once, within two minutes. The browser session lasts 24 hours and ends when the device it came from is revoked. It can't add devices, create admins or revoke that device. The page loads nothing from other sites, and its content security policy blocks inline scripts and HTML built from text.
+- `mesh dashboard` hands the link to your browser as a command-line argument, which other users of the same computer can see for a moment. On a shared computer, use `mesh dashboard --print`.
+- The dashboard shows each person only their own messages, admins included. Only you can add a device of your own. An admin can reset someone, which disconnects them, so they notice; whoever pairs next gets none of the earlier messages.
+- The relay's operator can read the database, and so every message. Messages are kept until you delete them ([how](docs/hosting.md#backing-up-and-deleting-old-messages)).
+- `/health` and `/metrics` need no sign-in. They show message and connection counts, not names or content.
 - Token files are written mode `0600`; the peer-agent refuses to start if its token sits inside a git worktree with a remote (anti-`git push` leak).
 - Tokens are never logged, never passed to child processes via env, never shown to the model.
 - A remote peer's approval never bypasses the local user: the local permission dialog always opens too, first answer wins.
-- On the approving side, a teammate's request reaches Claude as a `kind="permission_request"` channel event. The `instructions` tell Claude to show it to its own user and call `respond_to_permission` only with the verdict that user gives. With permission relay off, inbound requests are dropped before Claude sees them.
-- Revocation is immediate: `mesh admin disable-user <handle>`.
+- On the approving side, a teammate's request reaches Claude as a `kind="permission_request"` channel event. The `instructions` tell Claude to show it to its own user and call `respond_to_permission` only with the verdict that user gives. With permission relay off, inbound requests are dropped before Claude sees them. Claude Code's own prompt for that call is never relayed, so a requester can't approve their own request through you.
+- Revocation is immediate: `mesh admin disable-user <handle>` also ends the streams that person has open.
+- The admin token is sent only to the relay it was saved with, unless you pass `--relay`.
+- `POST /v1/auth/pair` allows 20 attempts a minute per address and logs each failure as `pair.failed`.
 
 ## Known limitations
 
 - `claude/channel` is a research preview; the wire contract may move under us across Claude Code releases.
 - The admin token is a single-secret failure mode. Rotate it; keep it off teammate laptops.
+- On plain `http://`, anyone who can watch the network can copy a token. A private address such as `192.168.1.20` can also belong to another machine on another network, which would then be sent your token. Use Tailscale or HTTPS.
+- Run one relay per team. Two `mesh up` processes on the same data don't pass live messages to each other.
 - Single region, no HA.

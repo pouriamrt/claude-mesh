@@ -23,19 +23,43 @@ describe('presence + peers', () => {
   let db: Db
   let app: ReturnType<typeof buildApp>
   let token: string
+  let fanout: Fanout
   beforeEach(() => {
     db = openDatabase(':memory:')
     token = seed(db)
+    fanout = new Fanout()
     app = buildApp({
       db,
       store: new MessageStore(db),
-      fanout: new Fanout(),
+      fanout,
       presence: new PresenceRegistry(),
       now: () => new Date(),
     })
   })
 
+  const connect = (handle: string) => fanout.subscribe({ handle, team_id: 't1', token_id: 'tk', deliver: () => {}, close: () => {} })
+  const postPresence = (body: object) => app.request('/v1/presence', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  const peers = async () =>
+    await (await app.request('/v1/peers', { headers: { authorization: `Bearer ${token}` } })).json() as any[]
+
+  it('shows a connected peer as online without set_summary', async () => {
+    connect('bob')
+    const bob = (await peers()).find(p => p.handle === 'bob')
+    expect(bob).toMatchObject({ online: true, summary: '' })
+  })
+
+  it('shows a peer with a summary but no connection as offline', async () => {
+    await postPresence({ summary: 'grinding auth' })
+    const alice = (await peers()).find(p => p.handle === 'alice')
+    expect(alice).toMatchObject({ online: false, summary: 'grinding auth' })
+  })
+
   it('POST /v1/presence stores summary, GET /v1/peers reflects it', async () => {
+    connect('alice')
     await app.request('/v1/presence', {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },

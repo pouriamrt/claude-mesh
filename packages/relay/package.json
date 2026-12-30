@@ -3,28 +3,34 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "bin": { "claude-mesh-relay": "./dist/index.js" },
-  "files": ["dist", "src/db/schema.sql"],
+  "bin": {
+    "claude-mesh-relay": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "src/db/schema.sql"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/db',{recursive:true});fs.cpSync('src/db/schema.sql','dist/db/schema.sql')\"",
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/db',{recursive:true});fs.cpSync('src/db/schema.sql','dist/db/schema.sql');fs.cpSync('src/web/assets','dist/web/assets',{recursive:true})\"",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "test": "vitest",
     "test:ci": "vitest run --coverage",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json",
     "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('coverage',{recursive:true,force:true})\""
   },
   "dependencies": {
     "@claude-mesh/shared": "workspace:*",
-    "hono": "^4.6.3",
-    "@hono/node-server": "^1.13.1",
-    "better-sqlite3": "^11.3.0",
+    "@hono/node-server": "^2.2.0",
+    "better-sqlite3": "13.2.0",
+    "hono": "^4.13.28",
     "ulid": "^2.3.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.11",
-    "tsx": "^4.19.1",
-    "@vitest/coverage-v8": "^2.1.2"
+    "@vitest/coverage-v8": "^2.1.2",
+    "happy-dom": "^21.0.4",
+    "tsx": "^4.19.1"
   }
 }

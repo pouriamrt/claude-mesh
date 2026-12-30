@@ -80,6 +80,16 @@ describe('admin routes', () => {
     expect(pairCount).toBe(1)
   })
 
+  it('resetting your own handle keeps the token you are using', async () => {
+    db.prepare("INSERT INTO token(id,human_id,token_hash,label,tier,created_at) VALUES (?,?,?,?,?,?)")
+      .run('tk_laptop', 'h_alice', hashToken('raw'), 'laptop', 'human', new Date().toISOString())
+    const r = await admin('/users', 'POST', { handle: 'alice', display_name: 'Alice', force: true })
+    expect(r.status).toBe(200)
+    const rows = await (await admin('/tokens', 'GET')).json() as Array<{ id: string; revoked_at: string | null; current: boolean }>
+    expect(rows.find(t => t.id === 'tk_admin')).toMatchObject({ revoked_at: null, current: true })
+    expect(rows.find(t => t.id === 'tk_laptop')).toMatchObject({ revoked_at: expect.any(String), current: false })
+  })
+
   it('force=true re-enables a disabled user', async () => {
     await admin('/users', 'POST', { handle: 'bob', display_name: 'Bob' })
     await admin('/users/bob', 'DELETE')
@@ -157,9 +167,14 @@ describe('admin routes', () => {
   })
 
   it('revokes a specific token', async () => {
+    const { pair_code } = await (await admin('/users', 'POST', { handle: 'bob', display_name: 'Bob' })).json() as any
+    await app.request('/v1/auth/pair', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pair_code, device_label: 'laptop' }),
+    })
     const list = await (await admin('/tokens', 'GET')).json() as any[]
-    const res = await admin(`/tokens/${list[0].id}`, 'DELETE')
-    expect(res.status).toBe(200)
+    const bobs = list.find(t => t.handle === 'bob')
+    expect((await admin(`/tokens/${bobs.id}`, 'DELETE')).status).toBe(200)
+    expect((await admin(`/tokens/${bobs.id}`, 'DELETE')).status).toBe(404)
   })
 
   it('dumps audit log', async () => {

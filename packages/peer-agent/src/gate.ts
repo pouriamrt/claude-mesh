@@ -6,6 +6,8 @@ export class SenderGate {
 
   setRoster(handles: string[]): void { this.roster = new Set(handles) }
 
+  knows(handle: string): boolean { return this.roster.has(handle) }
+
   accept(handle: string): boolean {
     if (this.roster.has(handle)) return true
     this._violations++

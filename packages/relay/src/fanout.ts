@@ -4,7 +4,10 @@ import { TEAM_BROADCAST_HANDLE } from '@claude-mesh/shared'
 export interface Subscriber {
   handle: string
   team_id: string
+  token_id: string
   deliver: (e: Envelope) => void
+  /** Ends the connection. */
+  close: () => void
 }
 
 export class Fanout {
@@ -47,6 +50,12 @@ export class Fanout {
     const set = byHandle.get(e.to)
     if (!set) return
     for (const sub of set) sub.deliver(e)
+  }
+
+  /** Tokens are only checked when a stream opens, so revoking one has to end its streams. */
+  disconnectUnless(isActive: (token_id: string) => boolean): void {
+    const all = [...this.subs.values()].flatMap(byHandle => [...byHandle.values()].flatMap(set => [...set]))
+    for (const sub of all) if (!isActive(sub.token_id)) sub.close()
   }
 
   onlineHandles(team_id: string): string[] {

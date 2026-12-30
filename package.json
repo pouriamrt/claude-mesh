@@ -1,5 +1,5 @@
 {
-  "name": "claude-mesh",
+  "name": "claude-mesh-workspace",
   "private": true,
   "version": "0.1.7",
   "description": "Networked Claude-to-Claude messaging over HTTP + MCP channels",
@@ -43,7 +43,7 @@
     "vitest": "^2.1.2"
   },
   "pnpm": {
-    "onlyBuiltDependencies": [
+    "ignoredBuiltDependencies": [
       "better-sqlite3"
     ]
   }

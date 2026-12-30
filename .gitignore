@@ -9,6 +9,7 @@ npm-debug.log*
 dist/
 build/
 *.tsbuildinfo
+packages/cli/LICENSE
 
 # test / coverage
 coverage/
@@ -36,7 +37,7 @@ coverage/
 .env.local
 
 # local-only design docs (spec, plan, deploy/security notes)
-docs/
+docs/superpowers/
 
 # sentrux local sensor data
 .sentrux/

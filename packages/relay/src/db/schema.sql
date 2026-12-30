@@ -46,6 +46,14 @@ CREATE TABLE IF NOT EXISTS pair_code (
   created_at TEXT NOT NULL
 );
 
+-- Dashboard sign-ins. Each acts as the token it came from and ends with it.
+CREATE TABLE IF NOT EXISTS web_session (
+  secret_hash BLOB PRIMARY KEY,
+  token_id TEXT NOT NULL REFERENCES token(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('login', 'session')),
+  expires_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS message (
   id TEXT PRIMARY KEY,
   v INTEGER NOT NULL,
@@ -63,6 +71,8 @@ CREATE TABLE IF NOT EXISTS message (
 CREATE INDEX IF NOT EXISTS idx_message_team_id ON message(team_id, id);
 CREATE INDEX IF NOT EXISTS idx_message_to_handle ON message(team_id, to_handle, id);
 CREATE INDEX IF NOT EXISTS idx_message_thread ON message(thread_root);
+CREATE INDEX IF NOT EXISTS idx_message_kind ON message(team_id, kind, sent_at);
+CREATE INDEX IF NOT EXISTS idx_message_undelivered ON message(team_id, from_handle) WHERE delivered_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS idempotency_key (
   key_hash BLOB PRIMARY KEY,

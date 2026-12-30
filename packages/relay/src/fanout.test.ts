@@ -11,7 +11,7 @@ const env = (id: string, to: string, from = 'alice'): Envelope => ({
 
 function collectingSub(handle: string): Subscriber & { received: Envelope[] } {
   const received: Envelope[] = []
-  return { handle, team_id: 't1', deliver: e => { received.push(e) }, received }
+  return { handle, team_id: 't1', token_id: `tk_${handle}`, deliver: e => { received.push(e) }, close: () => {}, received }
 }
 
 describe('Fanout', () => {

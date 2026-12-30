@@ -1,17 +1,68 @@
-import { mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { resolveRelayUrl } from './relay-url.ts'
-import { readTokenFile } from './token-file.ts'
+import { HANDLE_REGEX } from '@claude-mesh/shared'
+import { z } from 'zod'
+import { parse } from './args.ts'
+import { parseAnswer, printable, relayText } from './relay-answer.ts'
+import { readTokenFile, writePrivate } from './token-file.ts'
 
-function argValue(args: string[], flag: string): string | undefined {
-  const i = args.indexOf(flag)
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined
+const adminFile = (home: string, name: string): string => join(home, '.claude-mesh', name)
+
+/**
+ * Stores the admin token with the relay it belongs to. Losing one makes its relay unmanageable,
+ * so a different token already there is kept; returns where.
+ */
+export function saveAdminToken(o: { home: string; token: string; relayUrl: string }): string | undefined {
+  const path = adminFile(o.home, 'admin-token')
+  const backup = existsSync(path) && !holds(path, o.token) ? unusedName(`${path}.old`) : undefined
+  if (backup) {
+    writePrivate(backup, readFileSync(path))
+    const relay = readAdminRelay(o.home)
+    if (relay) writePrivate(`${backup}.relay`, relay)
+  }
+  // First, so an interruption leaves a token without a relay, never one with the wrong relay.
+  rmSync(adminFile(o.home, 'admin-relay'), { force: true })
+  writePrivate(path, o.token)
+  saveAdminRelay(o.home, o.relayUrl)
+  return backup
 }
 
-function readAdminToken(): string {
-  const p = join(homedir(), '.claude-mesh', 'admin-token')
-  if (!existsSync(p)) throw new Error(`admin token not found at ${p}. Run "mesh admin bootstrap --token-file <path>" first.`)
+function holds(path: string, token: string): boolean {
+  try { return readTokenFile(path) === token } catch { return false }
+}
+
+function unusedName(path: string): string {
+  let name = path
+  for (let n = 2; existsSync(name); n++) name = `${path}.${n}`
+  return name
+}
+
+export function saveAdminRelay(home: string, relayUrl: string): void {
+  writePrivate(adminFile(home, 'admin-relay'), relayUrl)
+}
+
+export function readAdminRelay(home: string): string | undefined {
+  const path = adminFile(home, 'admin-relay')
+  return existsSync(path) ? readFileSync(path, 'utf8').trim() : undefined
+}
+
+/**
+ * Never falls back to MESH_RELAY or the pairing: this machine may have joined another team since,
+ * and that team's relay must not receive this token.
+ */
+export function resolveAdminRelayUrl(given?: string): string {
+  const url = given ?? readAdminRelay(homedir())
+  if (url) return url
+  throw new Error(
+    'This machine has an admin token, but not the address of the relay it is for. Save it once with:\n' +
+    `  mesh admin bootstrap --token-file ${adminFile(homedir(), 'admin-token')} --relay <url>`
+  )
+}
+
+export function readAdminToken(): string {
+  const p = adminFile(homedir(), 'admin-token')
+  if (!existsSync(p)) throw new Error(`admin token not found at ${p}. Run "mesh admin bootstrap --token-file <path> --relay <url>" first.`)
   return readTokenFile(p)
 }
 
@@ -26,18 +77,48 @@ export interface AddUserOpts {
   out?: (s: string) => void
 }
 
-interface AddUserResponse {
-  handle: string
-  display_name: string
-  tier: 'human' | 'admin'
-  pair_code: string
-  expires_at: string
-  reset?: boolean
+// Checked strictly: the code goes into a command that people paste into a shell.
+const AddUserResponse = z.object({
+  handle: z.string().regex(HANDLE_REGEX),
+  display_name: z.string().transform(printable),
+  tier: z.enum(['human', 'admin']),
+  pair_code: z.string().regex(/^MESH(-[0-9A-Z]{4}){3}$/),
+  expires_at: z.string().transform(printable),
+  reset: z.boolean().optional(),
+})
+export type AddUserResponse = z.infer<typeof AddUserResponse>
+
+const TokenRows = z.array(z.object({
+  handle: z.string(),
+  tier: z.string(),
+  revoked_at: z.string().nullable(),
+  /** The token making the request. Relays before 0.2.0 don't say. */
+  current: z.boolean().optional(),
+}))
+
+export async function listTokens(opts: { relayUrl: string; adminToken: string; fetch?: typeof globalThis.fetch }): Promise<z.infer<typeof TokenRows>> {
+  const res = await (opts.fetch ?? globalThis.fetch)(new URL('/v1/admin/tokens', opts.relayUrl),
+    { headers: { authorization: `Bearer ${opts.adminToken}` } })
+  const text = await relayText(res)
+  if (res.status !== 200) throw new AdminError(`tokens failed: ${res.status} ${text}`, res.status)
+  return parseAnswer(TokenRows, text)
 }
 
-export async function runAdminAddUser(opts: AddUserOpts): Promise<void> {
+/** Relays before 0.2.0 revoke even the token that asks for the reset, which may be the only admin token. */
+export async function assertResetKeepsAdmin(opts: { relayUrl: string; adminToken: string; handle: string; fetch?: typeof globalThis.fetch }): Promise<void> {
+  const tokens = await listTokens(opts)
+  const holdsAdmin = tokens.some(t => t.handle === opts.handle && t.tier === 'admin' && t.revoked_at === null)
+  if (holdsAdmin && !tokens.some(t => t.current)) {
+    throw new Error(`On this version of the relay, resetting "${opts.handle}" would revoke the admin token, and nobody could manage the relay. Update the relay first.`)
+  }
+}
+
+export class AdminError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
+export async function createUser(opts: Omit<AddUserOpts, 'out'>): Promise<AddUserResponse> {
   const fetchImpl = opts.fetch ?? globalThis.fetch
-  const out = opts.out ?? ((s: string) => process.stdout.write(s + '\n'))
   const res = await fetchImpl(new URL('/v1/admin/users', opts.relayUrl), {
     method: 'POST',
     headers: { authorization: `Bearer ${opts.adminToken}`, 'content-type': 'application/json' },
@@ -46,9 +127,15 @@ export async function runAdminAddUser(opts: AddUserOpts): Promise<void> {
       force: opts.force ?? false,
     })
   })
-  const text = await res.text()
-  if (res.status !== 201 && res.status !== 200) throw new Error(`add-user failed: ${res.status} ${text}`)
-  const r = JSON.parse(text) as AddUserResponse
+  const text = await relayText(res)
+  if (res.status !== 201 && res.status !== 200) throw new AdminError(`add-user failed: ${res.status} ${text}`, res.status)
+  return parseAnswer(AddUserResponse, text)
+}
+
+export async function runAdminAddUser(opts: AddUserOpts): Promise<void> {
+  const out = opts.out ?? ((s: string) => process.stdout.write(s + '\n'))
+  if (opts.force) await assertResetKeepsAdmin(opts)
+  const r = await createUser(opts)
   const verb = r.reset ? 'Reset' : 'Created'
   out(`OK ${verb} "${r.handle}" (${r.tier})`)
   if (r.reset) out(`  Old tokens revoked, unconsumed paircodes invalidated.`)
@@ -56,84 +143,95 @@ export async function runAdminAddUser(opts: AddUserOpts): Promise<void> {
   out(`  Share with: mesh pair --relay ${opts.relayUrl} ${r.pair_code}`)
 }
 
+const SUBCOMMANDS: Record<string, { usage: string; run: (args: string[], usage: string) => Promise<void> }> = {
+  bootstrap: { usage: 'bootstrap --token-file <path> --relay <url>', run: bootstrap },
+  'add-user': { usage: 'add-user --handle <name> [--display-name <name>] [--tier human|admin] [--force] [--relay <url>]', run: addUser },
+  'disable-user': { usage: 'disable-user <handle> [--relay <url>]', run: disableUser },
+  'delete-user': { usage: 'delete-user <handle> [--relay <url>]', run: deleteUser },
+  'purge-inactive': { usage: 'purge-inactive [--days <n>] [--relay <url>]', run: purgeInactive },
+  'revoke-token': { usage: 'revoke-token <token_id> [--relay <url>]', run: revokeToken },
+  audit: { usage: 'audit [--since <date>] [--relay <url>]', run: audit },
+}
+
 export async function runAdmin(args: string[]): Promise<void> {
-  const [sub, ...rest] = args
+  const [sub = '', ...rest] = args
+  const command = Object.hasOwn(SUBCOMMANDS, sub) ? SUBCOMMANDS[sub] : undefined
+  if (!command) throw new Error(`commands: ${Object.keys(SUBCOMMANDS).join(', ')}`)
+  await command.run(rest, `mesh admin ${command.usage}`)
+}
 
-  if (sub === 'bootstrap') {
-    const file = argValue(rest, '--token-file')
-    if (!file || !existsSync(file)) throw new Error('need --token-file <path>')
-    const raw = readTokenFile(file)
-    const dir = join(homedir(), '.claude-mesh')
-    mkdirSync(dir, { recursive: true })
-    const p = join(dir, 'admin-token')
-    writeFileSync(p, raw, { mode: 0o600 })
-    try { chmodSync(p, 0o600) } catch { /* Windows */ }
-    process.stdout.write(`OK Admin token saved to ${p}\n`)
-    return
-  }
+const print = (s: string): void => { process.stdout.write(s + '\n') }
 
-  const relayUrl = resolveRelayUrl(rest)
-  const adminToken = readAdminToken()
-  if (sub === 'add-user') {
-    const handle = argValue(rest, '--handle')
-    if (!handle) throw new Error('missing --handle <name>')
-    const displayName = argValue(rest, '--display-name') ?? handle
-    const tier = (argValue(rest, '--tier') ?? 'human') as 'human' | 'admin'
-    const force = rest.includes('--force')
-    await runAdminAddUser({ relayUrl, adminToken, handle, displayName, tier, force })
-    return
-  }
-  if (sub === 'disable-user') {
-    const h = rest[0]
-    if (!h) throw new Error('usage: mesh admin disable-user <handle>')
-    const res = await fetch(new URL(`/v1/admin/users/${h}`, relayUrl),
-      { method: 'DELETE', headers: { authorization: `Bearer ${adminToken}` } })
-    if (res.status !== 200) throw new Error(`disable failed: ${res.status}`)
-    process.stdout.write(`OK Disabled ${h}\n`)
-    return
-  }
-  if (sub === 'delete-user') {
-    const h = rest[0]
-    if (!h) throw new Error('usage: mesh admin delete-user <handle>')
-    const url = new URL(`/v1/admin/users/${h}`, relayUrl)
-    url.searchParams.set('hard', 'true')
-    const res = await fetch(url,
-      { method: 'DELETE', headers: { authorization: `Bearer ${adminToken}` } })
-    if (res.status !== 200) throw new Error(`delete failed: ${res.status} ${await res.text()}`)
-    process.stdout.write(`OK Deleted ${h} (row, tokens, paircodes). Handle is now free.\n`)
-    return
-  }
-  if (sub === 'purge-inactive') {
-    const days = Number(argValue(rest, '--days') ?? '30')
-    const res = await fetch(new URL('/v1/admin/purge-inactive', relayUrl), {
-      method: 'POST',
-      headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ days }),
-    })
-    if (res.status !== 200) throw new Error(`purge failed: ${res.status} ${await res.text()}`)
-    const r = JSON.parse(await res.text()) as { purged: string[]; days: number }
-    process.stdout.write(
-      r.purged.length === 0
-        ? `OK No users inactive for ${r.days}+ days.\n`
-        : `OK Purged ${r.purged.length} inactive user(s): ${r.purged.join(', ')}\n`
-    )
-    return
-  }
-  if (sub === 'revoke-token') {
-    const id = rest[0]
-    if (!id) throw new Error('usage: mesh admin revoke-token <token_id>')
-    const res = await fetch(new URL(`/v1/admin/tokens/${id}`, relayUrl),
-      { method: 'DELETE', headers: { authorization: `Bearer ${adminToken}` } })
-    if (res.status !== 200) throw new Error(`revoke failed: ${res.status}`)
-    process.stdout.write(`OK Revoked ${id}\n`)
-    return
-  }
-  if (sub === 'audit') {
-    const since = argValue(rest, '--since') ?? '1970-01-01T00:00:00Z'
-    const res = await fetch(new URL(`/v1/admin/audit?since=${encodeURIComponent(since)}`, relayUrl),
-      { headers: { authorization: `Bearer ${adminToken}` } })
-    process.stdout.write(await res.text() + '\n')
-    return
-  }
-  throw new Error('commands: bootstrap, add-user, disable-user, delete-user, purge-inactive, revoke-token, audit')
+async function request(relay: string | undefined, path: string, init: { method?: string; body?: unknown } = {}): Promise<string> {
+  const res = await fetch(new URL(path, resolveAdminRelayUrl(relay)), {
+    method: init.method ?? 'GET',
+    headers: { authorization: `Bearer ${readAdminToken()}`, 'content-type': 'application/json' },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  })
+  const text = await relayText(res)
+  if (res.status !== 200) throw new AdminError(`The relay refused: ${res.status} ${text}`, res.status)
+  return text
+}
+
+async function bootstrap(args: string[], usage: string): Promise<void> {
+  const { values: { 'token-file': file, relay } } = parse(args, { 'token-file': 'string', relay: 'string' }, 0, usage)
+  if (!file || !existsSync(file)) throw new Error('need --token-file <path>')
+  // MESH_RELAY may name a team this machine only joined, so it is not a default here.
+  if (!relay || !URL.canParse(relay)) throw new Error('need --relay <url>, the address of the relay this token is for')
+  const relayUrl = new URL(relay).origin
+  const backup = saveAdminToken({ home: homedir(), token: readTokenFile(file), relayUrl })
+  print(`OK Admin token for ${relayUrl} saved to ${adminFile(homedir(), 'admin-token')}`)
+  if (backup) print(`   The token it replaced is in ${backup}`)
+}
+
+async function addUser(args: string[], usage: string): Promise<void> {
+  const { values: v } = parse(args, { handle: 'string', 'display-name': 'string', tier: 'string', force: 'boolean', relay: 'string' }, 0, usage)
+  if (!v.handle) throw new Error(`missing --handle <name>\nusage: ${usage}`)
+  const tier = v.tier ?? 'human'
+  if (tier !== 'human' && tier !== 'admin') throw new Error(`--tier must be human or admin, not "${tier}"`)
+  await runAdminAddUser({
+    relayUrl: resolveAdminRelayUrl(v.relay), adminToken: readAdminToken(),
+    handle: v.handle, displayName: v['display-name'] ?? v.handle, tier, force: v.force ?? false,
+  })
+}
+
+function oneArgument(args: string[], usage: string): { value: string; relay: string | undefined } {
+  const { values: { relay }, positionals: [value] } = parse(args, { relay: 'string' }, 1, usage)
+  if (!value) throw new Error(`usage: ${usage}`)
+  return { value, relay }
+}
+
+async function disableUser(args: string[], usage: string): Promise<void> {
+  const { value: handle, relay } = oneArgument(args, usage)
+  await request(relay, `/v1/admin/users/${encodeURIComponent(handle)}`, { method: 'DELETE' })
+  print(`OK Disabled ${handle}`)
+}
+
+async function deleteUser(args: string[], usage: string): Promise<void> {
+  const { value: handle, relay } = oneArgument(args, usage)
+  await request(relay, `/v1/admin/users/${encodeURIComponent(handle)}?hard=true`, { method: 'DELETE' })
+  print(`OK Deleted ${handle} (row, tokens, paircodes). Handle is now free.`)
+}
+
+const Purged = z.object({ purged: z.array(z.string().transform(printable)), days: z.number() })
+
+async function purgeInactive(args: string[], usage: string): Promise<void> {
+  const { values: v } = parse(args, { days: 'string', relay: 'string' }, 0, usage)
+  const days = Number(v.days ?? 30)
+  if (!Number.isInteger(days) || days < 1) throw new Error('--days must be a whole number, 1 or more')
+  const r = parseAnswer(Purged, await request(v.relay, '/v1/admin/purge-inactive', { method: 'POST', body: { days } }))
+  print(r.purged.length === 0
+    ? `OK No users inactive for ${r.days}+ days.`
+    : `OK Purged ${r.purged.length} inactive user(s): ${r.purged.join(', ')}`)
+}
+
+async function revokeToken(args: string[], usage: string): Promise<void> {
+  const { value: id, relay } = oneArgument(args, usage)
+  await request(relay, `/v1/admin/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  print(`OK Revoked ${id}`)
+}
+
+async function audit(args: string[], usage: string): Promise<void> {
+  const { values: v } = parse(args, { since: 'string', relay: 'string' }, 0, usage)
+  print(await request(v.relay, `/v1/admin/audit${v.since === undefined ? '' : `?since=${encodeURIComponent(v.since)}`}`))
 }

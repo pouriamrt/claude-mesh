@@ -3,12 +3,8 @@
 # Currently GHCR-only: we push docker/Dockerfile.relay to GitHub Container
 # Registry as `ghcr.io/<owner>/claude-mesh/relay:<tag>` plus `:latest`.
 #
-# npm publishing for @claude-mesh/peer-agent is intentionally not wired:
-# both workspace packages are `"private": true`, and peer-agent's
-# dependency on `@claude-mesh/shared` uses the `workspace:*` protocol,
-# which needs `@claude-mesh/shared` published first and pnpm's
-# `inject-workspace-packages` plumbing. Revisit once the public API
-# stabilizes and we want peer-agent consumable as a library.
+# The npm package (packages/cli, published as `claude-mesh`) is published by
+# hand: `npm publish` from packages/cli. The other packages stay private.
 name: Publish
 on:
   push:
