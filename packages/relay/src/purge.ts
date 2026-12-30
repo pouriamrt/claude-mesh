@@ -76,5 +76,6 @@ export function startInactivitySweeper(
       logJson('warn', 'purge.sweep_error', { err: String(err instanceof Error ? err.message : err) })
     }
   }
-  return setInterval(tick, opts.intervalMs)
+  // unref: the server keeps the process alive; a failed start must be able to exit.
+  return setInterval(tick, opts.intervalMs).unref()
 }

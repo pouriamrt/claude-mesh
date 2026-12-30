@@ -1,4 +1,5 @@
 import { homedir, hostname } from 'node:os'
+import { join as joinPath } from 'node:path'
 import spawn from 'cross-spawn'
 import { readAdminToken, runAdmin } from '../../peer-agent/src/cli/admin.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
@@ -10,8 +11,11 @@ import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
 import { runJoin } from './join.ts'
 import { launchClaude } from './launch.ts'
-import { confirm } from './prompt.ts'
+import { chooseListen, lanIps, tailscaleIp } from './listen.ts'
+import { meshDir } from './pairing.ts'
+import { ask, choose, confirm } from './prompt.ts'
 import { agentPath, registerMcp, runCommand } from './register.ts'
+import { readListen, runUp } from './up.ts'
 
 interface Command {
   usage: string
@@ -25,6 +29,11 @@ interface Command {
 const out = (s: string): void => console.log(s)
 
 const COMMANDS: Record<string, Command> = {
+  up: {
+    usage: 'mesh up [--host <address>] [--port <n>] [--url <public address>] [--team <name>] [--handle <you>] [--force]',
+    summary: 'Host a relay for your team on this machine',
+    run: up,
+  },
   invite: {
     usage: 'mesh invite <handle> [--reset [--yes]] [--relay <url>]',
     summary: 'Create an invite for a teammate (host only)',
@@ -78,6 +87,19 @@ const deviceLabel = (args: string[]): string => (argValue(args, '--label') ?? ho
 
 function usageError(name: string): Error {
   return new Error(`usage: ${COMMANDS[name]!.usage}`)
+}
+
+async function up(args: string[]): Promise<void> {
+  const dataDir = process.env.MESH_DATA ?? joinPath(meshDir(homedir()), 'relay')
+  const port = argValue(args, '--port')
+  await runUp({
+    home: homedir(), dataDir, agent: agentPath(), run: runCommand, force: args.includes('--force'),
+    team: argValue(args, '--team'), handle: argValue(args, '--handle'), prompt: ask, out,
+    listen: () => chooseListen({
+      host: argValue(args, '--host'), port: port === undefined ? undefined : Number(port), url: argValue(args, '--url'),
+      saved: readListen(dataDir), tailscaleIp: () => tailscaleIp(runCommand), lanIps, ask: choose,
+    }),
+  })
 }
 
 async function invite(args: string[]): Promise<void> {

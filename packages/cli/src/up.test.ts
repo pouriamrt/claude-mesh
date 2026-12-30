@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer, type AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setLogLevel } from '../../relay/src/logger.ts'
+import { currentPairing } from './pairing.ts'
+import type { Run } from './register.ts'
+import { runUp, type UpOpts } from './up.ts'
+
+let home = ''
+let lines: string[]
+let running: Array<{ close: () => Promise<void> }>
+beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'mesh-up-')); lines = []; running = [] })
+afterEach(async () => {
+  for (const r of running) await r.close()
+  rmSync(home, { recursive: true, force: true })
+  setLogLevel('info')
+})
+
+const dataDir = () => join(home, '.claude-mesh', 'relay')
+const adminToken = () => readFileSync(join(home, '.claude-mesh', 'admin-token'), 'utf8')
+const run: Run = vi.fn(async () => ({ code: 0, output: '' }))
+
+async function freePort(): Promise<number> {
+  const s = createServer()
+  await new Promise<void>(r => s.listen(0, '127.0.0.1', r))
+  const { port } = s.address() as AddressInfo
+  await new Promise(r => s.close(r))
+  return port
+}
+async function up(over: Partial<UpOpts> = {}, port?: number) {
+  const p = port ?? await freePort()
+  const r = await runUp({
+    home, dataDir: dataDir(), agent: '/opt/mesh/dist/agent.js', run, force: false, team: 'acme', handle: 'alice',
+    listen: async () => ({ host: '127.0.0.1', port: p, url: `http://127.0.0.1:${p}` }),
+    prompt: async () => { throw new Error('should not prompt') }, out: s => lines.push(s), ...over,
+  })
+  running.push(r)
+  return r
+}
+const adminWorks = async (url: string) =>
+  (await fetch(`${url}/v1/admin/tokens`, { headers: { authorization: `Bearer ${adminToken()}` } })).status
+
+describe('runUp', () => {
+  it('first run creates the team, pairs this machine and serves', async () => {
+    const { url } = await up()
+    expect((await fetch(`${url}/health`)).status).toBe(200)
+    expect(currentPairing(home)).toEqual({ handle: 'alice', relayUrl: url })
+    expect(await adminWorks(url)).toBe(200)
+    if (process.platform !== 'win32') {
+      expect(statSync(join(home, '.claude-mesh', 'admin-token')).mode & 0o777).toBe(0o600)
+      expect(statSync(dataDir()).mode & 0o777).toBe(0o700)
+    }
+    expect(existsSync(join(dataDir(), 'host.paircode'))).toBe(false)
+    expect(run).toHaveBeenCalledWith('claude', expect.arrayContaining(['mcp', 'add']))
+    const text = lines.join('\n')
+    expect(text).toContain(`Relay running at ${url} (team "acme")`)
+    expect(text).toContain('You are "alice" on this machine.')
+    expect(text).toContain('mesh invite <handle>')
+  })
+
+  it('later runs ask nothing and keep the data', async () => {
+    const first = await up()
+    const token = adminToken()
+    await first.close()
+    const { url } = await up({ team: undefined, handle: undefined })
+    expect(adminToken()).toBe(token)
+    expect(await adminWorks(url)).toBe(200)
+  })
+
+  it('finishes setup when the first run could not start the server', async () => {
+    const busy = createServer()
+    await new Promise<void>(r => busy.listen(0, '127.0.0.1', r))
+    const { port } = busy.address() as AddressInfo
+    await expect(up({}, port)).rejects.toThrow(new RegExp(`Port ${port} is already in use.*--port`, 's'))
+    await new Promise(r => busy.close(r))
+    const { url } = await up({ team: undefined, handle: undefined })
+    expect(currentPairing(home)?.handle).toBe('alice')
+    expect(await adminWorks(url)).toBe(200)
+  })
+
+  it('asks again for an invalid handle and states the rule', async () => {
+    const answers = ['Alice Smith', 'alice']
+    const prompt = vi.fn(async () => answers.shift()!)
+    await up({ handle: undefined, prompt })
+    expect(prompt).toHaveBeenCalledTimes(2)
+    expect(lines.join('\n')).toContain('lowercase letters, digits, _ or -')
+    expect(currentPairing(home)?.handle).toBe('alice')
+  })
+
+  it('refuses to replace another pairing or admin token unless forced', async () => {
+    const dir = join(home, '.claude-mesh')
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'admin-token'), 'other')
+    await expect(up()).rejects.toThrow(/--force/)
+    expect(adminToken()).toBe('other')
+    expect(existsSync(join(dataDir(), 'mesh.sqlite'))).toBe(false)
+    const { url } = await up({ force: true })
+    expect(await adminWorks(url)).toBe(200)
+  })
+
+  it('explains an address this machine no longer has', async () => {
+    const listen = async () => ({ host: '203.0.113.7', port: 8443, url: 'http://203.0.113.7:8443' })
+    await expect(up({ listen })).rejects.toThrow(/203\.0\.113\.7.*--host/s)
+  })
+
+  it('moving to a new address updates this machine\'s own config', async () => {
+    const first = await up()
+    await first.close()
+    const { url } = await up()
+    expect(url).not.toBe(first.url)
+    expect(currentPairing(home)?.relayUrl).toBe(url)
+  })
+
+  it('never prints a secret', async () => {
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    await up()
+    const bearer = readFileSync(join(home, '.claude-mesh', 'token'), 'utf8')
+    const text = lines.join('\n') + write.mock.calls.map(c => String(c[0])).join('')
+    write.mockRestore()
+    expect(text).not.toContain(adminToken())
+    expect(text).not.toContain(bearer)
+    expect(text).not.toMatch(/MESH-[0-9A-Z]{4}/)
+  })
+})
