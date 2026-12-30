@@ -12,7 +12,7 @@ describe('main', () => {
 
   it('--help lists every command', async () => {
     expect(await main(['--help'])).toBe(0)
-    for (const c of ['invite', 'doctor', 'pair', 'send', 'respond', 'admin']) expect(printed).toMatch(new RegExp(`^  ${c}\\b`, 'm'))
+    for (const c of ['invite', 'join', 'doctor', 'pair', 'send', 'respond', 'admin']) expect(printed).toMatch(new RegExp(`^  ${c}\\b`, 'm'))
   })
   it('<command> --help prints that command\'s usage', async () => {
     expect(await main(['send', '--help'])).toBe(0)

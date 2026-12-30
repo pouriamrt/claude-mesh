@@ -7,6 +7,7 @@ import { runSend } from '../../peer-agent/src/cli/send.ts'
 import { argValue } from './args.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
+import { runJoin } from './join.ts'
 import { confirm } from './prompt.ts'
 import { agentPath, registerMcp, runCommand } from './register.ts'
 
@@ -24,6 +25,11 @@ const COMMANDS: Record<string, Command> = {
     usage: 'mesh invite <handle> [--reset [--yes]] [--relay <url>]',
     summary: 'Create an invite for a teammate (host only)',
     run: invite,
+  },
+  join: {
+    usage: "mesh join '<invite>' [--label <device>] [--force]",
+    summary: 'Join a team with the invite its host sent you',
+    run: join,
   },
   doctor: {
     usage: 'mesh doctor',
@@ -56,6 +62,9 @@ function environment(): DoctorOpts {
   return { home: homedir(), env: process.env, nodeVersion: process.versions.node, agent: agentPath(), run: runCommand }
 }
 
+// The relay rejects labels over 64 characters.
+const deviceLabel = (args: string[]): string => (argValue(args, '--label') ?? hostname()).slice(0, 64) || 'device'
+
 function usageError(name: string): Error {
   return new Error(`usage: ${COMMANDS[name]!.usage}`)
 }
@@ -69,13 +78,20 @@ async function invite(args: string[]): Promise<void> {
   })
 }
 
+async function join(args: string[]): Promise<number> {
+  const invite = args[0]
+  if (!invite || invite.startsWith('-')) throw usageError('join')
+  const ok = await runJoin({ ...environment(), invite, force: args.includes('--force'), label: deviceLabel(args), out })
+  return ok ? 0 : 1
+}
+
 async function pair(args: string[]): Promise<number> {
   const pairCode = args.find(a => a.startsWith('MESH-')) ?? process.env.MESH_PAIR_CODE
   if (!pairCode) throw usageError('pair')
   await runPair({
     relayUrl: resolveRelayUrl(args),
     pairCode,
-    deviceLabel: argValue(args, '--label') ?? hostname().slice(0, 64),
+    deviceLabel: deviceLabel(args),
     home: homedir(),
   })
   const r = await registerMcp({ agent: agentPath(), run: runCommand })
@@ -113,7 +129,9 @@ export async function main(argv: string[]): Promise<number> {
   try {
     return (await command.run(args)) ?? 0
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err))
+    // Node reports every connection problem as "TypeError: fetch failed".
+    const unreachable = err instanceof TypeError && err.message === 'fetch failed'
+    console.error(unreachable ? 'Can\'t reach the relay. Run "mesh doctor" to see why.' : err instanceof Error ? err.message : String(err))
     return 1
   }
 }
