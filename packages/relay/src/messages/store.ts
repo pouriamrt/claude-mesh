@@ -9,7 +9,7 @@ import {
   type OutboundMessage,
 } from '@claude-mesh/shared'
 import type { Db } from '../db/db.ts'
-import { answersSince, requestKey } from './history.ts'
+import { answerTo } from './history.ts'
 
 interface ParentRow {
   id: string
@@ -42,7 +42,7 @@ function assertVerdictAnswers(db: Db, team_id: string, parent: ParentRow | undef
   if (req.expires_at && Date.parse(req.expires_at) < Date.now()) {
     throw new Error('permission_request expired')
   }
-  const answered = answersSince(db, team_id, parent.sent_at).get(requestKey(parent.from_handle, req))
+  const answered = answerTo(db, team_id, { ...parent, meta: req })
   if (answered) throw new Error(`permission_request already answered by ${answered.by}`)
 }
 

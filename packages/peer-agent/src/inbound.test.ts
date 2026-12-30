@@ -36,12 +36,20 @@ describe('InboundDispatcher', () => {
   })
 
   describe('receive', () => {
-    const receiver = (roster: string[][]) => {
+    const receiver = (roster: Array<string[] | 'fails'>) => {
       const gate = new SenderGate(['alice'])
       let refreshes = 0
       const dispatcher = new InboundDispatcher({
         gate, emit: n => { sent.push(n) }, setCursor: () => { /* no-op */ },
-        refreshRoster: async () => { await Promise.resolve(); refreshes++; const next = roster.shift(); if (next) gate.setRoster(next) },
+        retryMs: 1,
+        refreshRoster: async () => {
+          await Promise.resolve()
+          refreshes++
+          const next = roster.shift()
+          if (next === 'fails') return false
+          if (next) gate.setRoster(next)
+          return true
+        },
       })
       return { dispatcher, refreshes: () => refreshes }
     }
@@ -51,7 +59,7 @@ describe('InboundDispatcher', () => {
       const { dispatcher } = receiver([['alice', 'carol']])
       await Promise.all([
         dispatcher.receive(envelope({ from: 'carol', content: 'I just joined' })),
-        dispatcher.receive(envelope({ from: 'alice', content: 'welcome' })),
+        dispatcher.receive(envelope({ id: 'msg_01HRK7Y0000000000000000001', from: 'alice', content: 'welcome' })),
       ])
       expect(contents()).toEqual(['I just joined', 'welcome'])
     })
@@ -66,10 +74,30 @@ describe('InboundDispatcher', () => {
       expect(contents()).toEqual(['hi'])
       expect(refreshes()).toBe(0)
     })
+    it('tries again when the relay cannot say who is on the team', async () => {
+      const { dispatcher } = receiver(['fails', 'fails', ['alice', 'carol']])
+      await dispatcher.receive(envelope({ from: 'carol', content: 'I just joined' }))
+      expect(contents()).toEqual(['I just joined'])
+    })
+    it('gives up after three tries, so others are not held up for long', async () => {
+      const { dispatcher, refreshes } = receiver(['fails', 'fails', 'fails', ['carol']])
+      await dispatcher.receive(envelope({ from: 'carol' }))
+      expect(sent).toHaveLength(0)
+      expect(refreshes()).toBe(3)
+      await dispatcher.receive(envelope({ from: 'carol' })) // the relay repeats it after a reconnect
+      expect(sent).toHaveLength(1)
+    })
+    it('shows a message once when a reconnect fetches it again', async () => {
+      const { dispatcher } = receiver([['alice', 'carol']])
+      const [first, second] = [envelope({ from: 'carol', content: 'one' }), envelope({ id: 'msg_01HRK7Y0000000000000000001', content: 'two' })]
+      await Promise.all([first, second, first, second].map(e => dispatcher.receive(e)))
+      await dispatcher.receive(second)
+      expect(contents()).toEqual(['one', 'two'])
+    })
     it('keeps going after a message that fails', async () => {
       const { dispatcher } = receiver([])
       await dispatcher.receive({ ...envelope(), meta: null } as never)
-      await dispatcher.receive(envelope({ content: 'next' }))
+      await dispatcher.receive(envelope({ id: 'msg_01HRK7Y0000000000000000001', content: 'next' }))
       expect(contents()).toContain('next')
     })
   })

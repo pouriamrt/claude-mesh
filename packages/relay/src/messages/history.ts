@@ -30,11 +30,11 @@ export interface Answer { by: string; behavior: 'allow' | 'deny'; at: string }
 type Meta = Record<string, string>
 
 /** The same for every copy of a request that was sent to several people. */
-export const requestKey = (from: string, meta: Meta): string =>
+const requestKey = (from: string, meta: Meta): string =>
   JSON.stringify([from, (meta.request_id ?? '').toLowerCase(), meta.expires_at])
 
 /** The first answer to each request, by requestKey, among those given since `from`. */
-export function answersSince(db: Db, team_id: string, from: string): Map<string, Answer> {
+function answersSince(db: Db, team_id: string, from: string): Map<string, Answer> {
   const rows = db.prepare(`
     SELECT r.from_handle, r.meta_json AS request, v.from_handle AS "by", v.meta_json AS verdict, v.sent_at AS "at"
     FROM message v JOIN message r ON r.id=v.in_reply_to
@@ -43,6 +43,15 @@ export function answersSince(db: Db, team_id: string, from: string): Map<string,
   // Newest first, so that the earliest one is what stays.
   return new Map(rows.map(r => [requestKey(r.from_handle, JSON.parse(r.request) as Meta),
     { by: r.by, behavior: (JSON.parse(r.verdict) as Meta).behavior === 'allow' ? 'allow' : 'deny', at: r.at }]))
+}
+
+// Copies of one request are sent one after another, so an answer can be older than a later copy.
+const COPIES_MS = 5 * 60_000
+
+/** The answer that settled a request, whichever copy of it was answered. */
+export function answerTo(db: Db, team_id: string, request: { from_handle: string; sent_at: string; meta: Meta }): Answer | undefined {
+  const from = new Date(Date.parse(request.sent_at) - COPIES_MS).toISOString()
+  return answersSince(db, team_id, from).get(requestKey(request.from_handle, request.meta))
 }
 
 const CUT = ' … [cut off here]'

@@ -317,7 +317,7 @@ describe('dashboard', () => {
     await see('#confirm-title', 'Sign in as carol?')
     dialog.close('no')
     await see('#me', 'You are bob')
-    expect(t.db.prepare("SELECT COUNT(*) AS n FROM web_session WHERE token_id='tk_carol'").get()).toEqual({ n: 0 })
+    await vi.waitFor(() => expect(t.db.prepare("SELECT COUNT(*) AS n FROM web_session WHERE token_id='tk_carol'").get()).toEqual({ n: 0 }))
     await link('carol')
     await vi.waitFor(() => expect(dialog.open).toBe(true))
     dialog.close('yes')
@@ -353,18 +353,19 @@ describe('dashboard', () => {
     $<HTMLDialogElement>('#confirm')!.close('yes')
     await see('.result pre', /--force$/)
   })
-  it('a sign-in link does not answer a question that is already open', async () => {
+  it('a sign-in link waits for a question that is already open', async () => {
     await open('alice', '#/team')
     await see('.people', 'bob')
     button('Remove: bob').click()
     await see('#confirm-title', 'Remove bob?')
     history.replaceState(null, '', `/#login=${(await t.call(t.tokens.carol, 'POST', '/v1/web/login')).body.code}`)
-    const real = globalThis.fetch
-    const methods: Array<string | undefined> = []
-    vi.stubGlobal('fetch', (path: string, init: RequestInit) => { methods.push(init.method); return real(path, init) })
     window.dispatchEvent(new Event('hashchange'))
-    await vi.waitFor(() => expect(methods).toContain('DELETE'))
+    await vi.waitFor(() => expect(t.db.prepare("SELECT COUNT(*) AS n FROM web_session WHERE token_id='tk_carol' AND kind='session'").get()).toEqual({ n: 1 }))
+    await new Promise(r => setImmediate(r))
     expect(text('#confirm-title')).toBe('Remove bob?')
+    $<HTMLDialogElement>('#confirm')!.close('no')
+    await see('#confirm-title', 'Sign in as carol?')
+    expect(t.db.prepare("SELECT disabled_at FROM human WHERE handle='bob'").get()).toEqual({ disabled_at: null })
   })
   it('the list still loads when the relay answers slower than the page asks', async () => {
     const real = globalThis.fetch

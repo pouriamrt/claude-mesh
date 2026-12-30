@@ -85,8 +85,10 @@ export async function runAgent(): Promise<void> {
       const peers = await client.listPeers()
       gate.setRoster(peers.map(p => p.handle))
       logJson('info', 'peer.roster.refreshed', { count: peers.length })
+      return true
     } catch (err) {
       logJson('warn', 'peer.roster.refresh_error', describeError(err))
+      return false
     }
   }
   void refreshRoster()

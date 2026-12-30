@@ -51,9 +51,10 @@ export function copyable(text) {
 }
 
 /** @param {{ title: string, text: string, action: string }} o @returns {Promise<boolean>} */
-export function confirmAction({ title, text, action }) {
+export async function confirmAction({ title, text, action }) {
   const dialog = $('confirm')
-  if (dialog.open) return Promise.resolve(false) // one click must not answer two questions
+  // One click must not answer two questions, so this one waits its turn.
+  while (dialog.open) await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }))
   $('confirm-title').textContent = title
   $('confirm-text').textContent = text
   $('confirm-yes').textContent = action

@@ -29,6 +29,15 @@ describe('answering one particular request', () => {
     expect((await t.call(t.tokens.carol, 'GET', '/v1/web/state')).body.requests[0].answer).toMatchObject({ by: 'alice', behavior: 'deny' })
     expect(await answer('carol', { message_id: ids.carol })).toEqual({ status: 409, body: { error: 'already_answered', by: 'alice' } })
   })
+  it('an answer given before the last copy was sent still counts', async () => {
+    const meta = { request_id: 'abcde', expires_at: new Date(Date.now() + 60_000).toISOString() }
+    const send = (to: string) => t.call(t.tokens.bob, 'POST', '/v1/messages', { to, kind: 'permission_request', content: 'x', meta })
+    await send('alice')
+    await t.call(t.tokens.alice, 'POST', '/v1/permission/respond', { request_id: 'abcde', verdict: 'deny' })
+    await new Promise(r => setTimeout(r, 2))
+    await send('carol')
+    expect(await answer('carol', {})).toEqual({ status: 409, body: { error: 'already_answered', by: 'alice' } })
+  })
   it('the first answer also wins when the second comes from a Claude', async () => {
     const id = (await t.call(t.tokens.bob, 'POST', '/v1/messages', { to: '@team', kind: 'permission_request', content: 'x', meta: { request_id: 'abcde' } })).body.id
     await t.call(t.tokens.alice, 'POST', '/v1/permission/respond', { request_id: 'abcde', verdict: 'deny' })

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { isValidMessageId, type MessageId } from '@claude-mesh/shared'
 import { bearerAuth, type AuthContext } from '../auth/middleware.ts'
-import { answersSince, requestKey } from '../messages/history.ts'
+import { answerTo } from '../messages/history.ts'
 import type { Deps } from '../deps.ts'
 
 const Body = z.object({
@@ -51,7 +51,7 @@ export function permissionRoute(deps: Deps) {
     const exp = req.meta.expires_at ? new Date(req.meta.expires_at).getTime() : 0
     if (exp && exp < Date.now()) return c.json({ error: 'request_expired' }, 410)
 
-    const answered = answersSince(deps.db, team, req.sent_at).get(requestKey(req.from_handle, req.meta))
+    const answered = answerTo(deps.db, team, req)
     if (answered) return c.json({ error: 'already_answered', by: answered.by }, 409)
 
     const meta: Record<string, string> = {
