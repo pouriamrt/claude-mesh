@@ -30,7 +30,7 @@ export function peersRoute(deps: Deps) {
       return {
         handle: h.handle,
         display_name: h.display_name,
-        online: Boolean(snap),
+        online: deps.fanout.isOnline(team, h.handle),
         summary: snap?.summary ?? '',
         last_seen: snap?.last_seen ?? null,
         sessions: snap?.sessions ?? [],
