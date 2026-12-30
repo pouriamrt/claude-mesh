@@ -12,7 +12,7 @@
     "@claude-mesh/shared": "workspace:*",
     "@claude-mesh/relay": "workspace:*",
     "@claude-mesh/peer-agent": "workspace:*",
-    "@hono/node-server": "^1.13.1",
+    "@hono/node-server": "^1.19.20",
     "ulid": "^2.3.0"
   },
   "devDependencies": {

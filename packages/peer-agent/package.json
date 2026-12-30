@@ -14,9 +14,9 @@
   },
   "dependencies": {
     "@claude-mesh/shared": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^3.23.8",
-    "undici": "^6.20.0",
+    "undici": "^6.29.2",
     "ulid": "^2.3.0"
   },
   "devDependencies": {
