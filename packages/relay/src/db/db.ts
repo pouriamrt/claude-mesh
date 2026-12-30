@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { readFileSync } from 'node:fs'
+import { chmodSync, closeSync, openSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
@@ -9,11 +9,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const SCHEMA_PATH = join(__dirname, 'schema.sql')
 
 export function openDatabase(path: string): Db {
+  if (path !== ':memory:') makePrivate(path)
   const db = new Database(path)
   const schema = readFileSync(SCHEMA_PATH, 'utf8')
   db.exec(schema)
   migrateV1ToV2(db)
   return db
+}
+
+/** Messages and pair-code hashes live here. SQLite gives its -wal and -shm files the same mode. */
+function makePrivate(path: string): void {
+  closeSync(openSync(path, 'a', 0o600))
+  try { chmodSync(path, 0o600) } catch { /* not the owner, as with some Docker volumes */ }
 }
 
 /**

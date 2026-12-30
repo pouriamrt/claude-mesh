@@ -1,15 +1,21 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { ulid } from 'ulid'
 import { generateRawToken, hashToken } from '../auth/hash.ts'
 import { parsePairCode } from '../auth/pair-code.ts'
-import { bearerAuth, type AuthContext } from '../auth/middleware.ts'
+import { rateLimit } from '../middleware/rate-limit.ts'
+import { logJson } from '../logger.ts'
+import { bearerAuth, isTokenActive, type AuthContext } from '../auth/middleware.ts'
 import type { Deps } from '../deps.ts'
 
 const PairBody = z.object({
   pair_code: z.string().min(1).max(64),
   device_label: z.string().min(1).max(64),
 })
+
+// Absent under app.request(). Behind a proxy everyone shares its address, hence a limit a whole team fits in.
+const clientIp = (c: Context): string =>
+  (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown'
 
 interface PairRow {
   human_id: string
@@ -25,10 +31,16 @@ interface PairRow {
 export function authRoute(deps: Deps) {
   const app = new Hono<{ Variables: AuthContext }>()
 
+  const reject = (c: Context, error: string) => {
+    logJson('warn', 'pair.failed', { reason: error, ip: clientIp(c) })
+    return c.json({ error }, 400)
+  }
+
+  app.use('/pair', rateLimit({ windowMs: 60_000, max: 20, key: clientIp }))
   app.post('/pair', async c => {
     const parsed = PairBody.safeParse(await c.req.json().catch(() => null))
-    if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-    if (!parsePairCode(parsed.data.pair_code)) return c.json({ error: 'invalid_code' }, 400)
+    if (!parsed.success) return reject(c, 'invalid_body')
+    if (!parsePairCode(parsed.data.pair_code)) return reject(c, 'invalid_code')
 
     const codeHash = hashToken(parsed.data.pair_code)
     const row = deps.db.prepare(`
@@ -39,9 +51,9 @@ export function authRoute(deps: Deps) {
       JOIN team t ON t.id = h.team_id
       WHERE p.code_hash=?
     `).get(codeHash) as PairRow | undefined
-    if (!row) return c.json({ error: 'invalid_code' }, 400)
-    if (row.consumed_at !== null) return c.json({ error: 'code_consumed' }, 400)
-    if (new Date(row.expires_at).getTime() < Date.now()) return c.json({ error: 'code_expired' }, 400)
+    if (!row) return reject(c, 'invalid_code')
+    if (row.consumed_at !== null) return reject(c, 'code_consumed')
+    if (new Date(row.expires_at).getTime() < Date.now()) return reject(c, 'code_expired')
 
     const raw = generateRawToken()
     const tokenId = `tk_${ulid()}`
@@ -80,6 +92,7 @@ export function authRoute(deps: Deps) {
       c.get('team_id'), nowIso, c.get('human').id, 'token.revoke_self',
       JSON.stringify({ token_id: tokenId })
     )
+    deps.fanout.disconnectUnless(id => isTokenActive(deps.db, id))
     return c.json({ ok: true })
   })
   app.route('/revoke', revoke)

@@ -37,7 +37,7 @@ describe('presence + peers', () => {
     })
   })
 
-  const connect = (handle: string) => fanout.subscribe({ handle, team_id: 't1', deliver: () => {} })
+  const connect = (handle: string) => fanout.subscribe({ handle, team_id: 't1', token_id: 'tk', deliver: () => {}, close: () => {} })
   const postPresence = (body: object) => app.request('/v1/presence', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },

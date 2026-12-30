@@ -37,6 +37,13 @@ interface AuthRow {
   disabled_at: string | null
 }
 
+export function isTokenActive(db: Db, tokenId: string): boolean {
+  return db.prepare(`
+    SELECT 1 FROM token t JOIN human h ON h.id = t.human_id
+    WHERE t.id = ? AND t.revoked_at IS NULL AND h.disabled_at IS NULL
+  `).get(tokenId) !== undefined
+}
+
 export function bearerAuth(
   db: Db,
   opts: { requireTier: Tier }

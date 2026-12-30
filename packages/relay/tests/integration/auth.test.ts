@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { openDatabase, type Db } from '../../src/db/db.ts'
 import { MessageStore } from '../../src/messages/store.ts'
 import { Fanout } from '../../src/fanout.ts'
@@ -73,6 +73,35 @@ describe('POST /v1/auth/pair', () => {
       body: JSON.stringify({ pair_code: code, device_label: 'x' })
     })
     expect(res.status).toBe(400)
+  })
+
+  it('limits guessing', async () => {
+    const guess = () => app.request('/v1/auth/pair', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pair_code: 'MESH-AAAA-BBBB-CCCC', device_label: 'x' })
+    })
+    for (let i = 0; i < 20; i++) expect((await guess()).status).toBe(400)
+    expect((await guess()).status).toBe(429)
+  })
+
+  it('rejects an oversized body', async () => {
+    const body = JSON.stringify({ pair_code: 'x'.repeat(2 * 1024 * 1024), device_label: 'x' })
+    const res = await app.request('/v1/auth/pair', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'content-length': String(body.length) }, body
+    })
+    expect(res.status).toBe(413)
+  })
+
+  it('logs a failed attempt without the code', async () => {
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    await app.request('/v1/auth/pair', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pair_code: 'MESH-AAAA-BBBB-CCCC', device_label: 'x' })
+    })
+    const text = write.mock.calls.map(c => String(c[0])).join('')
+    write.mockRestore()
+    expect(text).toMatch(/"level":"warn","event":"pair.failed".*"reason":"invalid_code"/)
+    expect(text).not.toContain('AAAA')
   })
 
   it('rejects malformed code', async () => {

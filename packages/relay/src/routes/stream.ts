@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { isValidMessageId, type Envelope } from '@claude-mesh/shared'
-import { bearerAuth, type AuthContext } from '../auth/middleware.ts'
+import { bearerAuth, isTokenActive, type AuthContext } from '../auth/middleware.ts'
 import type { Deps } from '../deps.ts'
 import type { Subscriber } from '../fanout.ts'
 
@@ -20,6 +20,7 @@ export function streamRoute(deps: Deps) {
     return streamSSE(c, async stream => {
       const team_id = c.get('team_id')
       const handle = c.get('human').handle
+      const token_id = c.get('token').id
 
       const backlog = since
         ? deps.store.fetchSince(team_id, handle, since)
@@ -31,9 +32,12 @@ export function streamRoute(deps: Deps) {
 
       const queue: string[] = []
       let notify: (() => void) | null = null
+      let closed = false
       const sub: Subscriber = {
         handle,
         team_id,
+        token_id,
+        close: () => cleanup(),
         deliver: (e: Envelope) => {
           queue.push(JSON.stringify(e))
           notify?.()
@@ -42,17 +46,23 @@ export function streamRoute(deps: Deps) {
       deps.fanout.subscribe(sub)
 
       const pingTimer = setInterval(() => {
+        // The inactivity sweep deletes users without going through a route.
+        if (!isTokenActive(deps.db, token_id)) return cleanup()
         stream.writeSSE({ event: 'ping', data: String(Date.now()) }).catch(() => { /* client gone */ })
       }, PING_INTERVAL_MS)
 
       const cleanup = () => {
+        closed = true
         deps.fanout.unsubscribe(sub)
         clearInterval(pingTimer)
+        notify?.()
       }
       c.req.raw.signal?.addEventListener('abort', cleanup)
+      // Either may have happened while the backlog was being written.
+      if (c.req.raw.signal?.aborted || !isTokenActive(deps.db, token_id)) cleanup()
 
       try {
-        while (!c.req.raw.signal?.aborted) {
+        while (!closed) {
           if (queue.length === 0) {
             await new Promise<void>(resolve => {
               notify = () => { notify = null; resolve() }

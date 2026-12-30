@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { ulid } from 'ulid'
 import { HANDLE_REGEX, PAIR_CODE_TTL_MS } from '@claude-mesh/shared'
-import { bearerAuth, type AuthContext } from '../auth/middleware.ts'
+import { bearerAuth, isTokenActive, type AuthContext } from '../auth/middleware.ts'
 import { generatePairCode } from '../auth/pair-code.ts'
 import { hashToken } from '../auth/hash.ts'
 import { purgeInactive } from '../purge.ts'
@@ -29,6 +29,10 @@ interface AuditRow {
 export function adminRoute(deps: Deps) {
   const app = new Hono<{ Variables: AuthContext }>()
   app.use('*', bearerAuth(deps.db, { requireTier: 'admin' }))
+  app.use('*', async (c, next) => {
+    await next()
+    if (c.req.method !== 'GET') deps.fanout.disconnectUnless(id => isTokenActive(deps.db, id))
+  })
 
   app.post('/users', async c => {
     const parsed = CreateUserBody.safeParse(await c.req.json().catch(() => null))
@@ -50,12 +54,13 @@ export function adminRoute(deps: Deps) {
       if (existing) {
         // Reset path: reuse the row, revoke old tokens, invalidate pending
         // paircodes, clear any disabled tombstone, refresh display_name.
+        // The token making this request survives: it may be the only admin token.
         deps.db.prepare(
           "UPDATE human SET display_name=?, disabled_at=NULL WHERE id=?"
         ).run(display_name, existing.id)
         deps.db.prepare(
-          "UPDATE token SET revoked_at=? WHERE human_id=? AND revoked_at IS NULL"
-        ).run(now, existing.id)
+          "UPDATE token SET revoked_at=? WHERE human_id=? AND revoked_at IS NULL AND id<>?"
+        ).run(now, existing.id, c.get('token').id)
         deps.db.prepare(
           "DELETE FROM pair_code WHERE human_id=?"
         ).run(existing.id)
@@ -136,8 +141,9 @@ export function adminRoute(deps: Deps) {
       SELECT t.id, t.label, t.tier, t.created_at, t.revoked_at, h.handle
       FROM token t JOIN human h ON h.id = t.human_id
       WHERE h.team_id=? ORDER BY t.created_at DESC
-    `).all(team)
-    return c.json(rows)
+    `).all(team) as Array<{ id: string }>
+    // `current` also tells the CLI that this relay keeps the caller's token on a reset.
+    return c.json(rows.map(r => ({ ...r, current: r.id === c.get('token').id })))
   })
 
   app.delete('/tokens/:id', c => {
