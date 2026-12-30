@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { HANDLE_REGEX, TEAM_BROADCAST_HANDLE as EVERYONE } from '@claude-mesh/shared'
 import { z } from 'zod'
 import { parseAnswer, relayText } from '../../peer-agent/src/cli/relay-answer.ts'
-import { readTokenFile, writePrivate } from '../../peer-agent/src/cli/token-file.ts'
+import { writePrivate } from '../../peer-agent/src/cli/token-file.ts'
 import { loadConfig } from '../../peer-agent/src/config.ts'
-import { currentPairing, meshDir } from './pairing.ts'
+import { meshDir, requirePairing, REVOKED } from './pairing.ts'
 
-const EVERYONE = '@team'
 const ONE = 'ask_specific_peer:'
-const Peers = z.array(z.object({ handle: z.string() }))
+const Peers = z.array(z.object({ handle: z.string().regex(HANDLE_REGEX) }))
 
 function describe(relay: { enabled: boolean; routing: string }): string {
   if (!relay.enabled || relay.routing === 'never_relay') return 'Approvals are off: only you can allow what your Claude wants to do.'
@@ -18,21 +18,20 @@ function describe(relay: { enabled: boolean; routing: string }): string {
 
 /** Shows, or with `to` or `off` changes, who else may answer this machine's permission prompts. */
 export async function runApprovals(o: { home: string; to?: string | undefined; off: boolean; out: (s: string) => void }): Promise<void> {
-  const me = currentPairing(o.home)
-  if (!me) throw new Error("This machine hasn't joined a team. Use the invite its host sent you: mesh join '<invite>'")
+  const me = requirePairing(o.home)
   const path = join(meshDir(o.home), 'config.json')
   const cfg = loadConfig(path)
   if (o.to === undefined && !o.off) {
     o.out(describe(cfg.permission_relay))
-    o.out('\nChange it with:  mesh approvals <teammate>  |  mesh approvals @team  |  mesh approvals --off')
+    o.out('\nChange it with:  mesh approvals <teammate>  |  mesh approvals --team  |  mesh approvals --off')
     return
   }
 
   if (o.to === me.handle) throw new Error('You already answer for yourself. Name a teammate.')
   // A misspelled name would be asked forever without an answer.
   if (o.to !== undefined && o.to !== EVERYONE) {
-    const res = await fetch(new URL('/v1/peers', me.relayUrl), { headers: { authorization: `Bearer ${readTokenFile(cfg.token_path)}` } })
-    if (res.status !== 200) throw new Error('The relay no longer accepts this machine. Run "mesh doctor" to see how to fix that.')
+    const res = await fetch(new URL('/v1/peers', me.relayUrl), { headers: { authorization: `Bearer ${me.token}` } })
+    if (res.status !== 200) throw new Error(REVOKED)
     const handles = parseAnswer(Peers, await relayText(res)).map(p => p.handle)
     if (!handles.includes(o.to)) throw new Error(`There is no "${o.to}" on your team. Teammates: ${handles.filter(h => h !== me.handle).join(', ') || 'none yet'}`)
   }

@@ -2,12 +2,14 @@ import { existsSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join as joinPath } from 'node:path'
 import spawn from 'cross-spawn'
+import { TEAM_BROADCAST_HANDLE } from '@claude-mesh/shared'
 import { readAdminToken, resolveAdminRelayUrl, runAdmin } from '../../peer-agent/src/cli/admin.ts'
 import { parse } from '../../peer-agent/src/cli/args.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
 import { runRespond } from '../../peer-agent/src/cli/respond.ts'
 import { runSend } from '../../peer-agent/src/cli/send.ts'
+import { runAddDevice } from './add-device.ts'
 import { runApprovals } from './approvals.ts'
 import { openBrowser, runDashboard } from './dashboard.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
@@ -38,7 +40,7 @@ const COMMANDS: Record<string, Command> = {
     run: up,
   },
   invite: {
-    usage: 'mesh invite <handle> [--add-device | --reset [--yes]] [--relay <url>]',
+    usage: 'mesh invite <handle> [--reset [--yes]] [--relay <url>]',
     summary: 'Create an invite for a teammate (host only)',
     run: invite,
   },
@@ -60,9 +62,17 @@ const COMMANDS: Record<string, Command> = {
     run: dashboard,
   },
   approvals: {
-    usage: 'mesh approvals [<teammate> | @team | --off]',
+    usage: 'mesh approvals [<teammate> | --team | --off]',
     summary: 'Choose who else may answer your permission prompts',
     run: approvals,
+  },
+  'add-device': {
+    usage: 'mesh add-device',
+    summary: 'Connect another machine of yours',
+    run: async args => {
+      parse(args, {}, 0, COMMANDS['add-device']!.usage)
+      await runAddDevice({ home: homedir(), out })
+    },
   },
   doctor: {
     usage: 'mesh doctor',
@@ -123,20 +133,20 @@ async function dashboard(args: string[]): Promise<void> {
 }
 
 async function approvals(args: string[]): Promise<void> {
-  const { values: { off }, positionals: [to] } = parse(args, { off: 'boolean' }, 1, COMMANDS.approvals!.usage)
-  if (off && to !== undefined) throw usageError('approvals')
-  await runApprovals({ home: homedir(), to, off: off ?? false, out })
+  const { values: { off, team }, positionals: [to] } = parse(args, { off: 'boolean', team: 'boolean' }, 1, COMMANDS.approvals!.usage)
+  if ([off, team, to].filter(Boolean).length > 1) throw usageError('approvals')
+  // PowerShell drops an unquoted @team, hence the option.
+  await runApprovals({ home: homedir(), to: team ? TEAM_BROADCAST_HANDLE : to, off: off ?? false, out })
 }
 
 async function invite(args: string[]): Promise<void> {
-  const { values: v, positionals: [handle] } = parse(args, { reset: 'boolean', 'add-device': 'boolean', yes: 'boolean', relay: 'string' }, 1, COMMANDS.invite!.usage)
+  const { values: v, positionals: [handle] } = parse(args, { reset: 'boolean', yes: 'boolean', relay: 'string' }, 1, COMMANDS.invite!.usage)
   if (!handle) throw usageError('invite')
-  if (v.reset && v['add-device']) throw new Error('Use --reset or --add-device, not both: a reset disconnects the devices that --add-device keeps.')
   if (!existsSync(joinPath(meshDir(homedir()), 'admin-token'))) {
     throw new Error('Only the machine that hosts the relay can create invites. Hosting with Docker? See "mesh admin bootstrap" in the README.')
   }
   await runInvite({
-    handle, reset: v.reset ?? false, addDevice: v['add-device'] ?? false, yes: v.yes ?? false,
+    handle, reset: v.reset ?? false, yes: v.yes ?? false,
     relayUrl: resolveAdminRelayUrl(v.relay), adminToken: readAdminToken(), confirm, out,
   })
 }

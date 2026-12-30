@@ -5,11 +5,10 @@ import { z } from 'zod'
 import { readAdminRelay } from '../../peer-agent/src/cli/admin.ts'
 import { parseAnswer, relayText } from '../../peer-agent/src/cli/relay-answer.ts'
 import { readTokenFile } from '../../peer-agent/src/cli/token-file.ts'
-import { loadConfig } from '../../peer-agent/src/config.ts'
-import { currentPairing, meshDir } from './pairing.ts'
+import { meshDir, requirePairing, REVOKED } from './pairing.ts'
 
 // Checked strictly: the code goes into an address handed to the operating system.
-const LoginAnswer = z.object({ code: z.string().regex(/^[\w-]{20,64}$/) })
+const LoginAnswer = z.object({ code: z.string().regex(/^[\w-]{20,64}$/), handle: z.string() })
 
 export interface DashboardOpts {
   home: string
@@ -21,24 +20,25 @@ export interface DashboardOpts {
 }
 
 export async function runDashboard(o: DashboardOpts): Promise<void> {
-  const paired = currentPairing(o.home)
-  if (!paired) throw new Error("This machine hasn't joined a team. Use the invite its host sent you: mesh join '<invite>'")
-  const login = (token: string): Promise<Response> => (o.fetch ?? globalThis.fetch)(new URL('/v1/web/login', paired.relayUrl), {
-    method: 'POST', headers: { authorization: `Bearer ${token}` },
-  })
+  const me = requirePairing(o.home)
+  const login = async (token: string): Promise<{ status: number; text: string }> => {
+    const res = await (o.fetch ?? globalThis.fetch)(new URL('/v1/web/login', me.relayUrl), {
+      method: 'POST', headers: { authorization: `Bearer ${token}` },
+    })
+    return { status: res.status, text: await relayText(res) }
+  }
 
   const adminToken = join(meshDir(o.home), 'admin-token')
-  const isHost = readAdminRelay(o.home) === paired.relayUrl && existsSync(adminToken)
-  let res = isHost ? await login(readTokenFile(adminToken)) : undefined
-  if (!res || res.status === 401) res = await login(readTokenFile(loadConfig(join(meshDir(o.home), 'config.json')).token_path))
+  let res = readAdminRelay(o.home) === me.relayUrl && existsSync(adminToken) ? await login(readTokenFile(adminToken)) : undefined
+  // The admin token may be revoked, or belong to someone else who manages the relay from here.
+  if (!res || res.status === 401 || (res.status === 200 && parseAnswer(LoginAnswer, res.text).handle !== me.handle)) res = await login(me.token)
 
   if (res.status === 404) throw new Error('This relay runs an older version, without a dashboard. Its host can update it: npm install -g claude-mesh, then mesh up')
-  if (res.status === 401) throw new Error('The relay no longer accepts this machine. Run "mesh doctor" to see how to fix that.')
-  const text = await relayText(res)
-  if (res.status !== 200) throw new Error(`The relay refused: ${res.status} ${text}`)
+  if (res.status === 401) throw new Error(REVOKED)
+  if (res.status !== 200) throw new Error(`The relay refused: ${res.status} ${res.text}`)
 
-  const url = `${new URL(paired.relayUrl).origin}/#login=${parseAnswer(LoginAnswer, text).code}`
-  if (!o.print && await o.open(url)) return o.out('Opened the dashboard in your browser.')
+  const url = `${new URL(me.relayUrl).origin}/#login=${parseAnswer(LoginAnswer, res.text).code}`
+  if (!o.print && await o.open(url)) return o.out('Opened the dashboard in your browser. Nothing there? Run: mesh dashboard --print')
   o.out(`Open this link within 2 minutes. It works once and signs you in, so don't share it:\n\n  ${url}\n`)
 }
 

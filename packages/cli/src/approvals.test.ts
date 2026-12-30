@@ -41,6 +41,10 @@ describe('runApprovals', () => {
     await run('bob')
     expect(JSON.parse(readFileSync(config(), 'utf8'))).toEqual({ ...before, permission_relay: { enabled: true, routing: 'ask_specific_peer:bob' } })
   })
+  it('does not print what a hostile relay puts in a handle', async () => {
+    relay.db.prepare("UPDATE human SET handle=? WHERE handle='bob'").run('\u001b]0;owned\u0007')
+    await expect(run('nobody')).rejects.toThrow('unexpected answer')
+  })
   it.each([['alice', 'yourself'], ['bbo', 'no "bbo"'], ['Bob!', 'no "Bob!"']])('refuses %s', async (to, message) => {
     await expect(run(to)).rejects.toThrow(message)
     expect(loadConfig(config()).permission_relay.enabled).toBe(false)

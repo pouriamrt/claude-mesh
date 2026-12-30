@@ -25,6 +25,11 @@ export interface PermissionOutboundOpts {
 
 const clip = (s: string): string => s.slice(0, MAX_META_VALUE_LENGTH)
 
+const CUT = ' … [cut off here]'
+/** The approver must be able to tell that there was more. */
+const clipInput = (s: string): string =>
+  s.length > MAX_META_VALUE_LENGTH ? s.slice(0, MAX_META_VALUE_LENGTH - CUT.length) + CUT : s
+
 function clipContent(s: string): string {
   if (Buffer.byteLength(s, 'utf8') <= MAX_CONTENT_BYTES) return s
   let out = s.slice(0, MAX_CONTENT_BYTES)
@@ -70,7 +75,7 @@ export async function relayPermissionRequest(
         meta: {
           request_id: clip(p.request_id),
           tool_name: clip(p.tool_name),
-          input_preview: clip(p.input_preview),
+          input_preview: clipInput(p.input_preview),
           requester: clip(opts.selfHandle),
           expires_at,
         },

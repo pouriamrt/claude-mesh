@@ -80,7 +80,7 @@ describe('runInvite', () => {
   })
   it('explains how to re-invite an existing handle', async () => {
     const fetch = (async () => new Response('{"error":"handle_taken"}', { status: 409 })) as any
-    await expect(invite({ fetch })).rejects.toThrow(/"bob" already exists.*mesh invite bob --add-device.*mesh invite bob --reset \(disconnects their devices\)/s)
+    await expect(invite({ fetch })).rejects.toThrow(/"bob" already exists.*mesh add-device.*mesh invite bob --reset \(disconnects their devices\)/s)
   })
   it('--reset asks first and stops on no', async () => {
     const fetch = reset()
@@ -122,21 +122,5 @@ describe('runInvite', () => {
   it('warns when only this machine can use the invite', async () => {
     await invite({ relayUrl: 'http://127.0.0.1:8443' })
     expect(printed.join('\n')).toContain('This invite only works on this machine.')
-  })
-  it('--add-device invites the same person without disconnecting anything', async () => {
-    const relay = await startTestRelay()
-    const base = { handle: 'alice', reset: false, yes: false, relayUrl: relay.url, adminToken: relay.adminToken, confirm: async () => false, out: (s: string) => { printed.push(s) } }
-    await runInvite({ ...base, addDevice: true })
-    expect(printed.join('\n')).toMatch(/mesh join '.*#MESH-/)
-    expect(printed.join('\n')).toContain('keep working')
-    expect(relay.db.prepare('SELECT COUNT(*) AS n FROM token WHERE revoked_at IS NOT NULL').get()).toEqual({ n: 0 })
-    await expect(runInvite({ ...base, handle: 'nobody', addDevice: true })).rejects.toThrow('mesh invite nobody')
-    await relay.close()
-  })
-  it('--add-device explains a relay that is too old for it', async () => {
-    await expect(runInvite({
-      handle: 'bob', reset: false, addDevice: true, yes: false, relayUrl: RELAY, adminToken: 't', confirm: async () => true, out: () => {},
-      fetch: async () => new Response('{"error":"handle_taken"}', { status: 409 }),
-    })).rejects.toThrow('Update the relay')
   })
 })

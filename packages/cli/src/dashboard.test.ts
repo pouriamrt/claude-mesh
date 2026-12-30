@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
-import { saveAdminToken } from '../../peer-agent/src/cli/admin.ts'
+import { createUser, saveAdminToken } from '../../peer-agent/src/cli/admin.ts'
 import { openBrowser, runDashboard } from './dashboard.ts'
 import { startTestRelay, type TestRelay } from '../test/relay.ts'
 
@@ -34,12 +34,21 @@ describe('runDashboard', () => {
     expect(link.startsWith(`${relay.url}/#login=`)).toBe(true)
     expect(await whoOpens(link)).toMatchObject({ handle: 'alice', admin: false })
     expect(printed).not.toContain('#login=')
+    expect(printed).toContain('--print')
   })
   it('signs the host in as admin', async () => {
     saveAdminToken({ home, token: relay.adminToken, relayUrl: relay.url })
     let link = ''
     await runDashboard({ home, print: false, open: async url => { link = url; return true }, out })
     expect(await whoOpens(link)).toMatchObject({ admin: true })
+  })
+  it('stays yourself on a machine that holds someone else\'s admin token', async () => {
+    const { pair_code } = await createUser({ relayUrl: relay.url, adminToken: relay.adminToken, handle: 'bob', displayName: 'bob', tier: 'human' })
+    await runPair({ relayUrl: relay.url, pairCode: pair_code, deviceLabel: 'd', home, out: () => {} })
+    saveAdminToken({ home, token: relay.adminToken, relayUrl: relay.url })
+    let link = ''
+    await runDashboard({ home, print: false, open: async url => { link = url; return true }, out })
+    expect(await whoOpens(link)).toMatchObject({ handle: 'bob', admin: false })
   })
   it('never sends an admin token to a relay it is not for', async () => {
     saveAdminToken({ home, token: 'B'.repeat(43), relayUrl: 'http://other.test:8443' })
@@ -74,7 +83,7 @@ describe('runDashboard', () => {
     await expect(runDashboard({ ...o, home, fetch: answer(401) })).rejects.toThrow('mesh doctor')
   })
   it('refuses a code that could change the link', async () => {
-    const fetch = async () => new Response(JSON.stringify({ code: 'x" & calc' }), { status: 200 })
+    const fetch = async () => new Response(JSON.stringify({ handle: 'alice', code: 'x" & calc' }), { status: 200 })
     await expect(runDashboard({ home, print: true, open: async () => true, out, fetch })).rejects.toThrow('unexpected answer')
     expect(printed).toBe('')
   })

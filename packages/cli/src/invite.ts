@@ -1,7 +1,7 @@
 import { HANDLE_REGEX } from '@claude-mesh/shared'
 import { AdminError, assertResetKeepsAdmin, createUser } from '../../peer-agent/src/cli/admin.ts'
 
-const CODE = /^MESH(-[0-9A-Z]{4}){3}$/
+export const PAIR_CODE = /^MESH(-[0-9A-Z]{4}){3}$/
 export const HANDLE_RULE =
   'A handle uses lowercase letters, digits, _ or -, starts with a letter, and has up to 32 characters.'
 
@@ -17,7 +17,7 @@ export function parseInvite(s: string): { relayUrl: string; code: string } {
   catch { throw bad }
   const code = url.hash.slice(1)
   // The address is printed inside commands that people paste.
-  if (!/^https?:$/.test(url.protocol) || !/^[\w.:[\]-]+$/.test(url.hostname) || !CODE.test(code)) throw bad
+  if (!/^https?:$/.test(url.protocol) || !/^[\w.:[\]-]+$/.test(url.hostname) || !PAIR_CODE.test(code)) throw bad
   return { relayUrl: url.origin, code }
 }
 
@@ -28,8 +28,6 @@ export function isLoopback(relayUrl: string): boolean {
 export interface InviteOpts {
   handle: string
   reset: boolean
-  /** For someone already on the team; keeps the devices they have. */
-  addDevice?: boolean
   yes: boolean
   relayUrl: string
   adminToken: string
@@ -49,21 +47,15 @@ export async function runInvite(o: InviteOpts): Promise<void> {
   }
 
   const user = await createUser({
-    ...via, handle: o.handle, displayName: o.handle, tier: 'human', force: o.reset, addDevice: o.addDevice ?? false,
+    ...via, handle: o.handle, displayName: o.handle, tier: 'human', force: o.reset,
   }).catch((err: unknown) => {
     if (err instanceof AdminError && err.status === 409) {
-      if (o.addDevice) throw new Error('This relay runs an older version that allows one device per person. Update the relay first.')
-      throw new Error(`"${o.handle}" already exists.\n  For another device of theirs:  mesh invite ${o.handle} --add-device\n  To replace what they have:     mesh invite ${o.handle} --reset (disconnects their devices)`)
-    }
-    if (err instanceof AdminError && err.status === 404 && o.addDevice) {
-      throw new Error(`"${o.handle}" isn't on the team. To invite them: mesh invite ${o.handle}`)
+      throw new Error(`"${o.handle}" already exists.\n  For another device, they run this on the one they have:  mesh add-device\n  To replace what they have:                               mesh invite ${o.handle} --reset (disconnects their devices)`)
     }
     throw err
   })
 
-  o.out(o.addDevice
-    ? `Run this on ${o.handle}'s other machine. The devices already connected keep working.\n`
-    : `Send this to ${o.handle} over a channel you trust:\n`)
+  o.out(`Send this to ${o.handle} over a channel you trust:\n`)
   o.out(`  npm install -g claude-mesh`)
   o.out(`  mesh join '${formatInvite(o.relayUrl, user.pair_code)}'${o.reset ? ' --force' : ''}\n`)
   o.out('Valid once, for 24 hours.')

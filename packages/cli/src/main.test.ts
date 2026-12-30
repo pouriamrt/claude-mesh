@@ -23,7 +23,7 @@ describe('main', () => {
 
   it('--help lists every command', async () => {
     expect(await main(['--help'])).toBe(0)
-    for (const c of ['up', 'invite', 'join', 'claude', 'dashboard', 'approvals', 'doctor', 'pair', 'send', 'respond', 'admin']) expect(printed).toMatch(new RegExp(`^  ${c}\\b`, 'm'))
+    for (const c of ['up', 'invite', 'join', 'claude', 'dashboard', 'approvals', 'add-device', 'doctor', 'pair', 'send', 'respond', 'admin']) expect(printed).toMatch(new RegExp(`^  ${c}\\b`, 'm'))
   })
   it('<command> --help prints that command\'s usage', async () => {
     expect(await main(['send', '--help'])).toBe(0)
@@ -43,8 +43,9 @@ describe('main', () => {
     [['up', '127.0.0.1'], 'usage: mesh up'],
     [['invite', 'bob', 'carol'], 'usage: mesh invite'],
     [['join', 'x', '--froce'], '--froce'],
-    [['invite', 'bob', '--reset', '--add-device'], 'not both'],
     [['approvals', 'bob', '--off'], 'usage: mesh approvals'],
+    [['approvals', '--team', '--off'], 'usage: mesh approvals'],
+    [['add-device', 'bob'], 'usage: mesh add-device'],
     [['dashboard', 'x'], 'usage: mesh dashboard'],
   ])('refuses %j instead of guessing', async (args, message) => {
     const home = useHome()
