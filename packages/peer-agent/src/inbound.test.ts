@@ -35,6 +35,45 @@ describe('InboundDispatcher', () => {
     expect(sent).toHaveLength(0)
   })
 
+  describe('receive', () => {
+    const receiver = (roster: string[][]) => {
+      const gate = new SenderGate(['alice'])
+      let refreshes = 0
+      const dispatcher = new InboundDispatcher({
+        gate, emit: n => { sent.push(n) }, setCursor: () => { /* no-op */ },
+        refreshRoster: async () => { await Promise.resolve(); refreshes++; const next = roster.shift(); if (next) gate.setRoster(next) },
+      })
+      return { dispatcher, refreshes: () => refreshes }
+    }
+    const contents = () => sent.map(n => n.params.content)
+
+    it('delivers the first message of someone who joined after the roster was read, in order', async () => {
+      const { dispatcher } = receiver([['alice', 'carol']])
+      await Promise.all([
+        dispatcher.receive(envelope({ from: 'carol', content: 'I just joined' })),
+        dispatcher.receive(envelope({ from: 'alice', content: 'welcome' })),
+      ])
+      expect(contents()).toEqual(['I just joined', 'welcome'])
+    })
+    it('still drops a sender who is not on the team', async () => {
+      const { dispatcher } = receiver([['alice']])
+      await dispatcher.receive(envelope({ from: 'mallory' }))
+      expect(sent).toHaveLength(0)
+    })
+    it('does not ask the relay about people it knows', async () => {
+      const { dispatcher, refreshes } = receiver([])
+      await dispatcher.receive(envelope())
+      expect(contents()).toEqual(['hi'])
+      expect(refreshes()).toBe(0)
+    })
+    it('keeps going after a message that fails', async () => {
+      const { dispatcher } = receiver([])
+      await dispatcher.receive({ ...envelope(), meta: null } as never)
+      await dispatcher.receive(envelope({ content: 'next' }))
+      expect(contents()).toContain('next')
+    })
+  })
+
   it('records gated inbound chats as DM partners for approval routing', () => {
     const recorded: string[] = []
     d = new InboundDispatcher({

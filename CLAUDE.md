@@ -82,6 +82,8 @@ Every change is a TDD cycle: **failing test → RED → implement → GREEN → 
 13. **The dashboard polls and never opens `/v1/stream`.** A stream marks messages as delivered, so an open browser tab would take them from the person's Claude.
 14. **A browser session is not a device.** It must not be able to create lasting access: routes that make devices or admins, or revoke, refuse it with `device_token_required`. An admin must not be able to add a device to someone else either, because they could then read that person's messages unnoticed.
 15. **Node 26 has its own `localStorage`, which hides happy-dom's.** `dashboard.test.ts` stubs it.
+16. **Go through `InboundDispatcher.receive`, not `handle`, for messages from the stream.** The roster is read once a minute; `receive` reads it again before dropping an unknown sender. Without that, everything a new teammate sent in their first minute was lost.
+17. **Never relay the prompt for `respond_to_permission`.** The person who asked could approve it, and so approve their own request.
 
 ## What *not* to do
 

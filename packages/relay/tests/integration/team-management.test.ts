@@ -98,6 +98,12 @@ describe('managing people', () => {
     else await t.call(t.tokens.bob, 'POST', '/v1/auth/revoke')
     expect((await t.call(null, 'POST', '/v1/auth/pair', { pair_code, device_label: 'thief' })).status).toBe(400)
   })
+  it('someone new is on the roster at once', async () => {
+    const handles = async () => (await t.call(t.tokens.bob, 'GET', '/v1/peers')).body.map((p: { handle: string }) => p.handle)
+    expect(await handles()).not.toContain('dave')
+    await admin('POST', '/users', { handle: 'dave', display_name: 'dave' })
+    expect(await handles()).toContain('dave')
+  })
   it('lists everyone, removed people included', async () => {
     await admin('POST', '/users', { handle: 'dave', display_name: 'dave' })
     await admin('DELETE', '/users/dave')

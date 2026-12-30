@@ -100,13 +100,14 @@ export async function runAgent(): Promise<void> {
     permissionTracker,
     replyLimiter,
     recordDm: h => approvalRouter.recordDm(h),
+    refreshRoster,
   })
 
   const stream = new StreamClient({
     relayUrl: cfg.relay_url,
     token,
     sinceCursor: () => cursor,
-    onEnvelope: e => dispatcher.handle(e),
+    onEnvelope: e => { void dispatcher.receive(e) },
     onAuthError: () => { logJson('error', 'peer.auth_failed'); process.exit(2) },
   })
   await server.connect(new StdioServerTransport())
