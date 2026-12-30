@@ -80,8 +80,7 @@ describe('runInvite', () => {
   })
   it('explains how to re-invite an existing handle', async () => {
     const fetch = (async () => new Response('{"error":"handle_taken"}', { status: 409 })) as any
-    await expect(invite({ fetch })).rejects.toThrow(
-      '"bob" already exists. For a new invite: mesh invite bob --reset (disconnects their devices)')
+    await expect(invite({ fetch })).rejects.toThrow(/"bob" already exists.*mesh add-device.*mesh invite bob --reset \(disconnects their devices\)/s)
   })
   it('--reset asks first and stops on no', async () => {
     const fetch = reset()

@@ -109,6 +109,17 @@ try {
   await run(mesh, ['send', 'bob', 'hi from the smoke test'], as('alice'))
   await waitFor('the message', () => /notifications\/claude\/channel".*hi from the smoke test/.test(agent.text))
   console.log('ok  message delivered to the agent')
+
+  const link = /http\S+#login=[\w-]+/.exec(await run(mesh, ['dashboard', '--print'], as('bob')))[0]
+  const { origin, hash } = new URL(link)
+  const page = await (await fetch(origin)).text()
+  for (const [, path] of page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) assert.equal((await fetch(origin + path)).status, 200, path)
+  const { token } = await (await fetch(`${origin}/v1/web/session`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: hash.slice('#login='.length) }),
+  })).json()
+  const state = await (await fetch(`${origin}/v1/web/state`, { headers: { authorization: `Bearer ${token}` } })).json()
+  assert.deepEqual(state.messages.map(m => m.content), ['hi from the smoke test'])
+  console.log('ok  mesh dashboard')
   console.log('smoke ok')
 } finally {
   for (const c of children) if (c.exitCode === null) c.kill()

@@ -85,8 +85,10 @@ export async function runAgent(): Promise<void> {
       const peers = await client.listPeers()
       gate.setRoster(peers.map(p => p.handle))
       logJson('info', 'peer.roster.refreshed', { count: peers.length })
+      return true
     } catch (err) {
       logJson('warn', 'peer.roster.refresh_error', describeError(err))
+      return false
     }
   }
   void refreshRoster()
@@ -100,13 +102,14 @@ export async function runAgent(): Promise<void> {
     permissionTracker,
     replyLimiter,
     recordDm: h => approvalRouter.recordDm(h),
+    refreshRoster,
   })
 
   const stream = new StreamClient({
     relayUrl: cfg.relay_url,
     token,
     sinceCursor: () => cursor,
-    onEnvelope: e => dispatcher.handle(e),
+    onEnvelope: e => { void dispatcher.receive(e) },
     onAuthError: () => { logJson('error', 'peer.auth_failed'); process.exit(2) },
   })
   await server.connect(new StdioServerTransport())

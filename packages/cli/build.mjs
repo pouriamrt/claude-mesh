@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { copyFileSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const at = path => fileURLToPath(new URL(path, import.meta.url))
@@ -19,4 +19,6 @@ await build({
 })
 // db.ts reads schema.sql from its own directory, which is dist/ once bundled.
 copyFileSync(at('../relay/src/db/schema.sql'), at('dist/schema.sql'))
+// Likewise page.ts and the dashboard's files.
+cpSync(at('../relay/src/web/assets'), at('dist/assets'), { recursive: true })
 copyFileSync(at('../../LICENSE'), at('LICENSE'))

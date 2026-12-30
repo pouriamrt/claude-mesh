@@ -178,6 +178,7 @@ export async function runUp(o: UpOpts): Promise<{ url: string; close: () => Prom
   if (me?.relayUrl === at.url) o.out(`You are "${me.handle}" on this machine.`)
   o.out('\nInvite a teammate, in another terminal:  mesh invite <handle>')
   o.out('Start Claude Code:                       mesh claude')
+  o.out('See messages, approvals and the team:    mesh dashboard')
   o.out('\nKeep this window open. Ctrl-C stops the relay.')
 
   return { url: at.url, close: () => stop(server) }

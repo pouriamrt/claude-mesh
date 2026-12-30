@@ -12,6 +12,8 @@ export function streamRoute(deps: Deps) {
   app.use('*', bearerAuth(deps.db, { requireTier: 'human' }))
 
   app.get('/', c => {
+    // Streaming takes messages off the queue, and they are meant for Claude.
+    if (c.get('token').session) return c.json({ error: 'device_token_required' }, 403)
     const since = c.req.query('since')
     if (since !== undefined && !isValidMessageId(since)) {
       return c.json({ error: 'invalid_since' }, 400)

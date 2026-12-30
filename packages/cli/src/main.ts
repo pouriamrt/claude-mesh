@@ -2,12 +2,16 @@ import { existsSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join as joinPath } from 'node:path'
 import spawn from 'cross-spawn'
+import { TEAM_BROADCAST_HANDLE } from '@claude-mesh/shared'
 import { readAdminToken, resolveAdminRelayUrl, runAdmin } from '../../peer-agent/src/cli/admin.ts'
 import { parse } from '../../peer-agent/src/cli/args.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
 import { runRespond } from '../../peer-agent/src/cli/respond.ts'
 import { runSend } from '../../peer-agent/src/cli/send.ts'
+import { runAddDevice } from './add-device.ts'
+import { runApprovals } from './approvals.ts'
+import { openBrowser, runDashboard } from './dashboard.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
 import { runJoin } from './join.ts'
@@ -51,6 +55,24 @@ const COMMANDS: Record<string, Command> = {
     ownsHelp: true,
     // stderr, so `mesh claude -p ... | cat` pipes only Claude's output.
     run: args => launchClaude({ args, spawn, out: s => console.error(s) }),
+  },
+  dashboard: {
+    usage: 'mesh dashboard [--print]',
+    summary: 'Open your messages, approvals and team in the browser',
+    run: dashboard,
+  },
+  approvals: {
+    usage: 'mesh approvals [<teammate> | --team | --off]',
+    summary: 'Choose who else may answer your permission prompts',
+    run: approvals,
+  },
+  'add-device': {
+    usage: 'mesh add-device',
+    summary: 'Connect another machine of yours',
+    run: async args => {
+      parse(args, {}, 0, COMMANDS['add-device']!.usage)
+      await runAddDevice({ home: homedir(), out })
+    },
   },
   doctor: {
     usage: 'mesh doctor',
@@ -103,6 +125,18 @@ async function up(args: string[]): Promise<void> {
       saved: readListen(dataDir), tailscaleIp: () => tailscaleIp(runCommand), lanIps, ask: choose,
     }),
   })
+}
+
+async function dashboard(args: string[]): Promise<void> {
+  const { values: { print } } = parse(args, { print: 'boolean' }, 0, COMMANDS.dashboard!.usage)
+  await runDashboard({ home: homedir(), print: print ?? false, open: openBrowser, out })
+}
+
+async function approvals(args: string[]): Promise<void> {
+  const { values: { off, team }, positionals: [to] } = parse(args, { off: 'boolean', team: 'boolean' }, 1, COMMANDS.approvals!.usage)
+  if ([off, team, to].filter(Boolean).length > 1) throw usageError('approvals')
+  // PowerShell drops an unquoted @team, hence the option.
+  await runApprovals({ home: homedir(), to: team ? TEAM_BROADCAST_HANDLE : to, off: off ?? false, out })
 }
 
 async function invite(args: string[]): Promise<void> {

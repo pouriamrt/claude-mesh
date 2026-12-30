@@ -100,6 +100,21 @@ describe('relayPermissionRequest', () => {
     expect(sent[0]!.content.length).toBeGreaterThan(0)
   })
 
+  it('never asks anyone to approve our own answer to a request', async () => {
+    const { sent, send } = makeSend()
+    const own = { ...params, tool_name: 'mcp__claude-mesh-peers__respond_to_permission' }
+    expect(await relayPermissionRequest(own, opts('ask_specific_peer:bob', send))).toBe(0)
+    expect(sent).toHaveLength(0)
+  })
+
+  it('says so when it cuts the input', async () => {
+    const { sent, send } = makeSend()
+    await relayPermissionRequest({ ...params, input_preview: 'x'.repeat(3000) + '; rm -rf ~' }, opts('ask_specific_peer:bob', send))
+    const input = sent[0]!.meta!.input_preview!
+    expect(input).toHaveLength(2048)
+    expect(input).toMatch(/x … \[cut off here\]$/)
+  })
+
   it('exports the channels-native notification method name', () => {
     expect(PERMISSION_REQUEST_NOTIFICATION_METHOD).toBe(
       'notifications/claude/channel/permission_request'

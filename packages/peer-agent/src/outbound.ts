@@ -4,6 +4,8 @@ import type { Envelope, OutboundMessage } from '@claude-mesh/shared'
 export interface RelayClientOpts {
   relayUrl: string
   token: string
+  /** For reading the peer list, which holds up incoming messages. */
+  timeoutMs?: number
 }
 
 interface Injected { fetch?: typeof globalThis.fetch }
@@ -42,6 +44,7 @@ export class RelayClient {
   async listPeers(): Promise<PeerSummary[]> {
     const res = await this.fetchImpl(new URL('/v1/peers', this.opts.relayUrl), {
       headers: { authorization: `Bearer ${this.opts.token}` },
+      signal: AbortSignal.timeout(this.opts.timeoutMs ?? 5_000),
     })
     if (res.status !== 200) throw new Error(`listPeers failed: ${res.status}`)
     return await res.json() as PeerSummary[]

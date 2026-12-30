@@ -114,7 +114,7 @@ builder the bisect.
 
 - Wire format: `packages/shared/src/envelope.ts` (one schema, four kinds,
   `superRefine` ties verdicts to requests)
-- Injection defenses: README §Security model (L1–L5), spec-level detail in
+- Injection defenses: docs/how-it-works.md §Security model (L1–L5), spec-level detail in
   `packages/peer-agent/src/instructions.ts`
 - Permission relay, both directions:
   `packages/peer-agent/src/permission-outbound.ts` (Claude Code → mesh) and

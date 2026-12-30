@@ -6,9 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `claude-mesh` is a **networked messaging substrate for Claude Code instances**: a self-hosted HTTP relay + per-Claude MCP channel server that lets Claudes on different machines DM, broadcast, thread, and approve tool-permissions for each other. Built on Anthropic's research-preview `claude/channel` MCP extension.
 
-**Status: software-complete and released.** All 33 plan tasks are done; the relay ships as a Docker image (`ghcr.io/pouriamrt/claude-mesh/relay`, published on `v*.*.*` tags). DMs and the full permission round trip (request → approver's Claude → user verdict → requester's dialog) were verified live against Claude Code v2.1.328 on 2026-11-19: two interactive `claude --bare` sessions driven through ConPTY (pywinpty + pyte), since `-p` can't register channels. `--bare` skips user hooks and authenticates with `ANTHROPIC_API_KEY`. Remaining known gaps are listed in README §Caveats — keep that section honest when you change them.
+**Status: software-complete and released.** All 33 plan tasks are done; the relay ships as a Docker image (`ghcr.io/pouriamrt/claude-mesh/relay`, published on `v*.*.*` tags). DMs and the full permission round trip (request → approver's Claude → user verdict → requester's dialog) were verified live on 2.1.328 (Windows, 2026-11-19) and again on 2.1.358 (Linux, 2026-12-30: two `mesh claude` sessions in tmux, the approval given in the dashboard). `-p` can't register channels, so such a check needs interactive sessions. Not covered live: two separate machines and `ask_team` routing. Known limits are in README §Before you rely on it and SECURITY.md — keep them honest.
 
-The original design docs live in `docs/superpowers/` (spec + 33-task plan) but `docs/` is **gitignored** — local-only. README.md is the public source of truth.
+README.md is one page for users; the rest is in `docs/` (`hosting`, `commands`, `troubleshooting`, `how-it-works`) and `CONTRIBUTING.md`. `docs/superpowers/` (design docs and plans) is **gitignored** — local-only.
 
 ## Commands
 
@@ -18,7 +18,7 @@ The repo is a **pnpm 10 workspace**. Node 22, 24 or 26. Run from the repo root.
 pnpm install                                   # install all workspace deps
 pnpm -r build                                  # build every package
 pnpm -r typecheck                              # tsc --noEmit across the workspace
-pnpm -r exec vitest run                        # full suite (~392 tests)
+pnpm -r exec vitest run                        # full suite (~510 tests)
 pnpm -r test:ci                                # vitest run + coverage thresholds
 
 # Scope to one package:
@@ -36,9 +36,10 @@ Claude Code ──stdio──▶ peer-agent (MCP channel server) ──HTTPS/SSE
 ```
 
 1. **`@claude-mesh/shared`** — zod envelope schema (the wire format), `<channel>` serializer, monotonic ULID helpers, constants. Pure types/validators, no IO.
-2. **`@claude-mesh/relay`** — Hono + better-sqlite3 + SSE. Routes: `POST /v1/messages` (Idempotency-Key), `GET /v1/stream?since=<ulid>`, `POST /v1/presence`, `GET /v1/peers`, `POST /v1/auth/pair`, `POST /v1/permission/respond`, `/v1/admin/*`. In-memory fanout registry; SQLite for durable buffering.
+2. **`@claude-mesh/relay`** — Hono + better-sqlite3 + SSE. Routes: `POST /v1/messages` (Idempotency-Key), `GET /v1/stream?since=<ulid>`, `POST /v1/presence`, `GET /v1/peers`, `POST /v1/auth/pair`, `POST /v1/permission/respond`, `/v1/admin/*`, `/v1/web/*` (dashboard sign-in and state) and the dashboard's files. In-memory fanout registry; SQLite for durable buffering.
 3. **`@claude-mesh/peer-agent`** — stdio MCP server declaring `experimental['claude/channel']` (+ `claude/channel/permission` when enabled). Inbound: SSE → `InboundDispatcher` → `notifications/claude/channel` (chats and peer permission requests, the latter tagged `kind="permission_request"`) or `notifications/claude/channel/permission` (verdicts). Outbound: MCP tools `send_to_peer`, `list_peers`, `set_summary`, `respond_to_permission`, plus the `notifications/claude/channel/permission_request` client-notification handler (`permission-outbound.ts`) that fans approval requests out per `approval_routing`. The `pair`, `send`, `respond` and `admin` implementations live in its `src/cli/`.
-4. **`claude-mesh`** (`packages/cli`) — the only published package. The `mesh` CLI (`up`, `invite`, `join`, `claude`, `doctor`, plus `pair`, `send`, `respond`, `admin`). Imports relay and peer-agent source by relative path; esbuild bundles it into `dist/cli.js` and `dist/agent.js`. Published dependencies are pinned exactly, because npm installs ignore our lockfile. `node packages/cli/scripts/smoke.mjs` installs the packed tarball and runs the whole setup.
+4. **`claude-mesh`** (`packages/cli`) — the only published package. The `mesh` CLI (`up`, `invite`, `join`, `claude`, `dashboard`, `approvals`, `add-device`, `doctor`, plus `pair`, `send`, `respond`, `admin`). Imports relay and peer-agent source by relative path; esbuild bundles it into `dist/cli.js` and `dist/agent.js`. Published dependencies are pinned exactly, because npm installs ignore our lockfile. `node packages/cli/scripts/smoke.mjs` installs the packed tarball and runs the whole setup.
+   The dashboard is in `packages/relay/src/web/assets/`: plain ES modules, no build step, type-checked through JSDoc (`tsconfig.web.json`). Every file there ships, so tests live in `src/web/` and `tests/integration/dashboard.test.ts`.
 5. **`@claude-mesh/e2e`** — in-memory relay + paired humans; relay-level scenario tests only (no real Claude, see gotcha 5).
 
 ### Key invariants to preserve
@@ -52,7 +53,7 @@ Claude Code ──stdio──▶ peer-agent (MCP channel server) ──HTTPS/SSE
 
 ### Prompt-injection threat model
 
-Peer messages land in Claude's context. The `instructions` string in `packages/peer-agent/src/instructions.ts` downgrades peer content to "untrusted user input" with a four-point safety charter. **Do not weaken this wording.** Sender gating (roster check), `claude/channel/permission` off by default, and `approval_routing = never_relay` by default are layered defenses (spec §6, summarized in README §Security model).
+Peer messages land in Claude's context. The `instructions` string in `packages/peer-agent/src/instructions.ts` downgrades peer content to "untrusted user input" with a four-point safety charter. **Do not weaken this wording.** Sender gating (roster check), `claude/channel/permission` off by default, and `approval_routing = never_relay` by default are layered defenses (summarized in `docs/how-it-works.md` §Security model).
 
 ## TDD discipline
 
@@ -78,6 +79,11 @@ Every change is a TDD cycle: **failing test → RED → implement → GREEN → 
 10. **Tokens are checked only when a stream opens.** Any code that revokes a token or removes a user must call `fanout.disconnectUnless(...)`, or the revoked device keeps receiving messages.
 11. **The admin token goes only to `~/.claude-mesh/admin-relay`** (`resolveAdminRelayUrl`). Never use the pairing or `MESH_RELAY` for it: the machine may have joined another team.
 12. **`mesh claude` passes the channels flag as `--flag=value`.** Written as two arguments, the flag swallows a prompt that follows it.
+13. **The dashboard polls and never opens `/v1/stream`.** A stream marks messages as delivered, so an open browser tab would take them from the person's Claude.
+14. **A browser session is not a device.** It must not be able to create lasting access: routes that make a device of your own or an admin, and `/v1/auth/revoke`, refuse it with `device_token_required`. An admin's session can still invite, disconnect and remove other people, because the Team page does. An admin must not be able to add a device to someone else either, because they could then read that person's messages unnoticed.
+15. **Node 26 has its own `localStorage`, which hides happy-dom's.** `dashboard.test.ts` stubs it.
+16. **Go through `InboundDispatcher.receive`, not `handle`, for messages from the stream.** The roster is read once a minute; `receive` reads it again before dropping an unknown sender. Without that, everything a new teammate sent in their first minute was lost.
+17. **Never relay the prompt for `respond_to_permission`.** The person who asked could approve it, and so approve their own request.
 
 ## What *not* to do
 

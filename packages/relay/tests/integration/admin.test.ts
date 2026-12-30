@@ -167,9 +167,14 @@ describe('admin routes', () => {
   })
 
   it('revokes a specific token', async () => {
+    const { pair_code } = await (await admin('/users', 'POST', { handle: 'bob', display_name: 'Bob' })).json() as any
+    await app.request('/v1/auth/pair', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pair_code, device_label: 'laptop' }),
+    })
     const list = await (await admin('/tokens', 'GET')).json() as any[]
-    const res = await admin(`/tokens/${list[0].id}`, 'DELETE')
-    expect(res.status).toBe(200)
+    const bobs = list.find(t => t.handle === 'bob')
+    expect((await admin(`/tokens/${bobs.id}`, 'DELETE')).status).toBe(200)
+    expect((await admin(`/tokens/${bobs.id}`, 'DELETE')).status).toBe(404)
   })
 
   it('dumps audit log', async () => {

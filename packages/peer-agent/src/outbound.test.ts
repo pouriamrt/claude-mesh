@@ -36,4 +36,12 @@ describe('RelayClient', () => {
     const list = await c.listPeers()
     expect(list[0]!.handle).toBe('alice')
   })
+
+  it('listPeers gives up on a relay that never answers', async () => {
+    const hangs = ((_: URL, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+    })) as unknown as typeof globalThis.fetch
+    const c = new RelayClient({ relayUrl: 'https://x', token: 'tok', timeoutMs: 10 }, { fetch: hangs })
+    await expect(c.listPeers()).rejects.toThrow(/timeout/i)
+  })
 })

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>claude-mesh</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/main.js"></script>
+</head>
+<body>
+  <noscript><p class="card">This page needs JavaScript.</p></noscript>
+
+  <p id="notice" class="notice" role="status" hidden></p>
+  <p id="announcer" class="visually-hidden" role="status"></p>
+
+  <main id="signin" class="card" hidden>
+    <h1>Sign in from your terminal</h1>
+    <p id="signin-reason" hidden></p>
+    <p>On a machine that has joined the team, run:</p>
+    <pre><code>mesh dashboard</code></pre>
+    <p class="quiet">It opens this page, signed in as you, for 24 hours.</p>
+  </main>
+
+  <main id="join" class="card" hidden>
+    <h1>You're invited to a claude-mesh team</h1>
+    <p>Your Claude Code will be able to exchange messages with your teammates' Claude Code. You need Node 22 or newer. In a terminal, run:</p>
+    <div id="join-commands"></div>
+    <p>Then start Claude Code with <code>mesh claude</code>. The invite works once, for 24 hours after it was made.</p>
+  </main>
+  <main id="join-broken" class="card" hidden>
+    <h1>This invite link is incomplete</h1>
+    <p>It should end in a code like <code>#MESH-XXXX-XXXX-XXXX</code>. Ask the person who sent it for the whole link.</p>
+  </main>
+
+  <div id="app" hidden>
+    <a id="skip" class="skip" href="#main">Skip to content</a>
+    <nav id="side" aria-label="Dashboard">
+      <header>
+        <h1 id="team"></h1>
+        <p id="me" class="quiet"></p>
+      </header>
+      <ul class="links">
+        <li><a id="nav-approvals" href="#/approvals"><span>Approvals</span><span class="count waiting" hidden></span></a></li>
+        <li id="nav-team-item" hidden><a id="nav-team" href="#/team"><span>Manage team</span></a></li>
+      </ul>
+      <h2 id="messages-heading">Messages</h2>
+      <ul id="conversations" class="links" aria-labelledby="messages-heading"></ul>
+      <footer><button id="signout" type="button" class="plain">Sign out</button></footer>
+    </nav>
+    <main id="main" tabindex="-1"></main>
+  </div>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h1 id="confirm-title"></h1>
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button value="no" autofocus>Cancel</button>
+        <button id="confirm-yes" value="yes" class="danger"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

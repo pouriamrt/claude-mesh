@@ -14,7 +14,7 @@ const SendInput = z.object({
   to: AddressSchema,
   content: z.string(),
   in_reply_to: z.string().optional(),
-  meta: z.record(z.string()).optional(),
+  meta: z.record(z.string(), z.string()).optional(),
 })
 const ListInput = z.object({}).strict()
 const SummaryInput = z.object({ summary: z.string().max(200) })
