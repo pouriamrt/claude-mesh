@@ -1,6 +1,6 @@
 {
   "name": "@pouria1206/claude-mesh",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Let your team's Claude Code sessions message each other through a relay you host",
   "license": "MIT",
   "author": "Pouria Mortezaagha",
