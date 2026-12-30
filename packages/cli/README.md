@@ -14,6 +14,7 @@ mesh join '<invite>'
 
 # everyone
 mesh claude              # start Claude Code with messages switched on
+mesh dashboard           # messages, approvals and the team in your browser
 mesh doctor              # find out what is wrong, and how to fix it
 ```
 
@@ -25,4 +26,4 @@ You need Node 22, 24 or 26 and Claude Code 2.1.81 or newer, signed in with claud
 - Messages from teammates enter Claude's context. They are marked as untrusted input, but only invite people you trust.
 - Plain `http://` traffic is not encrypted. Use Tailscale, or put HTTPS in front of the relay and pass `--url`.
 
-Docker hosting, the security model and the full command reference are in the [main README](https://github.com/pouriamrt/claude-mesh#readme).
+More: [all commands](https://github.com/pouriamrt/claude-mesh/blob/main/docs/commands.md), [hosting with Docker](https://github.com/pouriamrt/claude-mesh/blob/main/docs/hosting.md), [security](https://github.com/pouriamrt/claude-mesh/blob/main/SECURITY.md).
