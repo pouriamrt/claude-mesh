@@ -18,7 +18,7 @@ The repo is a **pnpm 10 workspace**. Node 22, 24 or 26. Run from the repo root.
 pnpm install                                   # install all workspace deps
 pnpm -r build                                  # build every package
 pnpm -r typecheck                              # tsc --noEmit across the workspace
-pnpm -r exec vitest run                        # full suite (~369 tests)
+pnpm -r exec vitest run                        # full suite (~392 tests)
 pnpm -r test:ci                                # vitest run + coverage thresholds
 
 # Scope to one package:

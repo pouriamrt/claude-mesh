@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { argValue } from './args.ts'
-import { relayText } from './relay-answer.ts'
+import { z } from 'zod'
+import { parse } from './args.ts'
+import { parseAnswer, printable, relayText } from './relay-answer.ts'
 import { resolveRelayUrl } from './relay-url.ts'
 import { readTokenFile } from './token-file.ts'
 
@@ -14,9 +15,11 @@ export interface RespondOpts {
   fetch?: typeof globalThis.fetch
 }
 
-interface RespondResponse { ok: boolean; verdict_id: string }
+const RespondResponse = z.object({ ok: z.boolean(), verdict_id: z.string().transform(printable) })
 
-export async function callRespond(opts: RespondOpts): Promise<RespondResponse> {
+const USAGE = 'mesh respond <request_id> allow|yes|deny|no [--reason "..."] [--relay <url>]'
+
+export async function callRespond(opts: RespondOpts): Promise<z.infer<typeof RespondResponse>> {
   const fetchImpl = opts.fetch ?? globalThis.fetch
   const body: Record<string, string> = {
     request_id: opts.requestId,
@@ -30,17 +33,16 @@ export async function callRespond(opts: RespondOpts): Promise<RespondResponse> {
   })
   const text = await relayText(res)
   if (res.status !== 200) throw new Error(`respond failed: ${res.status} ${text}`)
-  return JSON.parse(text) as RespondResponse
+  return parseAnswer(RespondResponse, text)
 }
 
 export async function runRespond(args: string[]): Promise<void> {
-  const [requestId, verdictRaw] = args
+  const { values: { reason, relay }, positionals: [requestId, verdictRaw] } = parse(args, { reason: 'string', relay: 'string' }, 2, USAGE)
   if (!requestId || !verdictRaw || !['allow', 'yes', 'deny', 'no'].includes(verdictRaw)) {
-    throw new Error('usage: mesh respond <request_id> allow|yes|deny|no [--reason "..."] [--relay <url>]')
+    throw new Error(`usage: ${USAGE}`)
   }
   const verdict: 'allow' | 'deny' = (verdictRaw === 'yes' || verdictRaw === 'allow') ? 'allow' : 'deny'
-  const reason = argValue(args, '--reason')
-  const relayUrl = resolveRelayUrl(args)
+  const relayUrl = resolveRelayUrl(relay)
   const token = readTokenFile(join(homedir(), '.claude-mesh', 'token'))
   const opts: RespondOpts = { relayUrl, token, requestId, verdict }
   if (reason !== undefined) opts.reason = reason

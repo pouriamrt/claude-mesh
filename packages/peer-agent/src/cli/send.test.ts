@@ -19,9 +19,26 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('sends what follows -- as it is', async () => {
+function relay() {
   const fetch = vi.fn(async (_url: URL, _init: RequestInit) => new Response('{}', { status: 201 }))
   vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+it('sends unquoted words as one message', async () => {
+  const fetch = relay()
+  await runSend(['bob', 'hello', 'there', '--relay', 'http://r.example'])
+  expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({ to: 'bob', content: 'hello there' })
+})
+
+it('refuses a mistyped option instead of using the default relay', async () => {
+  const fetch = relay()
+  await expect(runSend(['bob', 'hi', '--rely', 'http://r.example'])).rejects.toThrow('--rely')
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('sends what follows -- as it is', async () => {
+  const fetch = relay()
   await runSend(['bob', '--relay=http://r.example', '--', '--help'])
   expect(String(fetch.mock.calls[0]![0])).toBe('http://r.example/v1/messages')
   expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({ to: 'bob', content: '--help' })

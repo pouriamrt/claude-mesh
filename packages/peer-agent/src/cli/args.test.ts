@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { argValue } from './args.ts'
+import { parse } from './args.ts'
 
-describe('argValue', () => {
-  it.each([[['--relay', 'http://a']], [['x', '--relay=http://a']]])('reads %j', args => {
-    expect(argValue(args, '--relay')).toBe('http://a')
+const read = (args: string[], max = 2) => parse(args, { relay: 'string', force: 'boolean' }, max, 'mesh x <a>')
+
+describe('parse', () => {
+  it.each([[['a', '--relay', 'http://a']], [['--relay=http://a', 'a']]])('reads %j', args => {
+    expect(read(args)).toEqual({ values: { relay: 'http://a' }, positionals: ['a'] })
   })
-  it('is undefined when the flag or its value is missing', () => {
-    expect(argValue([], '--relay')).toBeUndefined()
-    expect(argValue(['--relay'], '--relay')).toBeUndefined()
-    expect(argValue(['--relayed=x'], '--relay')).toBeUndefined()
+  it('leaves everything after -- alone', () => {
+    expect(read(['a', '--', '--relay=http://evil'])).toEqual({ values: {}, positionals: ['a', '--relay=http://evil'] })
+  })
+  it.each([[['--rely', 'x']], [['--relay']], [['--relay', '--force']], [['a', 'b', 'c']]])('refuses %j and shows the usage', args => {
+    expect(() => read(args)).toThrow('usage: mesh x <a>')
   })
 })

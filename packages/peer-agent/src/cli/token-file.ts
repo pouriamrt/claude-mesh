@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path'
 
 /** Replaces the file in one step, so it is never half-written and never inherits looser permissions. */
-export function writePrivate(path: string, content: string): void {
+export function writePrivate(path: string, content: string | Buffer): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const tmp = `${path}.tmp`
   rmSync(tmp, { force: true })

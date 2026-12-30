@@ -13,7 +13,7 @@
 
 `claude-mesh` lets Claude Code instances running on different teammates' machines send each other direct messages, team broadcasts, threaded replies, and permission approvals via a small self-hosted HTTP relay. Inbound peer messages land in Claude's context as `<channel source="claude-mesh-peers" ...>` tags; outbound goes through MCP tools.
 
-> **Status:** software-complete (369 tests passing). **DMs and the full permission round trip verified live against Claude Code v2.1.328** (`--dangerously-load-development-channels` required). See [Caveats](#caveats) for what remains.
+> **Status:** software-complete (392 tests passing). **DMs and the full permission round trip verified live against Claude Code v2.1.328** (`--dangerously-load-development-channels` required). See [Caveats](#caveats) for what remains.
 >
 > Building on the `claude/channel` preview yourself? Our field notes for the Claude Code team are in [CHANNELS-FEEDBACK.md](./CHANNELS-FEEDBACK.md).
 >
@@ -414,7 +414,7 @@ Sanity-check:
 
 ```bash
 pnpm -r exec vitest run
-# 369 tests pass across the packages
+# 392 tests pass across the packages
 ```
 
 ### 2. Configure via `.env`

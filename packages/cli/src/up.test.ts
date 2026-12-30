@@ -52,7 +52,7 @@ describe('runUp', () => {
       expect(statSync(join(home, '.claude-mesh', 'admin-token')).mode & 0o777).toBe(0o600)
       expect(statSync(dataDir()).mode & 0o777).toBe(0o700)
     }
-    expect(existsSync(join(dataDir(), 'host.paircode'))).toBe(false)
+    expect(existsSync(join(dataDir(), 'setup-unfinished'))).toBe(false)
     expect(run).toHaveBeenCalledWith('claude', expect.arrayContaining(['mcp', 'add']))
     const text = lines.join('\n')
     expect(text).toContain(`Relay running at ${url} (team "acme")`)
@@ -91,7 +91,52 @@ describe('runUp', () => {
     expect(currentPairing(home)).toEqual({ handle: 'alice', relayUrl: url })
     expect(run).toHaveBeenCalledWith('claude', expect.arrayContaining(['mcp', 'add']))
     expect(await adminWorks(url)).toBe(200)
-    expect(existsSync(join(dataDir(), 'host.paircode'))).toBe(false)
+    expect(existsSync(join(dataDir(), 'setup-unfinished'))).toBe(false)
+  })
+
+  it('survives being stopped again and again', async () => {
+    const port = await freePort()
+    const stop: Run = async () => { throw new Error('stopped') }
+    for (let i = 0; i < 3; i++) {
+      await expect(up({ run: stop }, port)).rejects.toThrow('stopped')
+      rmSync(join(home, '.claude-mesh', 'token'))
+    }
+    const { url } = await up({}, port)
+    expect(await adminWorks(url)).toBe(200)
+    const devices = await (await fetch(`${url}/v1/admin/tokens`, { headers: { authorization: `Bearer ${adminToken()}` } })).json() as Array<{ tier: string; revoked_at: string | null }>
+    expect(devices.filter(d => d.tier === 'human' && d.revoked_at === null)).toHaveLength(1)
+  })
+
+  it('issues a new admin token when the first run stopped before saving it', async () => {
+    const port = await freePort()
+    await expect(up({ run: async () => { throw new Error('stopped') } }, port)).rejects.toThrow('stopped')
+    rmSync(join(home, '.claude-mesh', 'admin-token'))
+    const { url } = await up({}, port)
+    expect(await adminWorks(url)).toBe(200)
+  })
+
+  it.each([
+    ["another relay's admin token", 'admin-token', 'T'.repeat(43), /manages another relay.*--force/s],
+    ['a pairing with another team', 'config.json', '', /is paired as "al" with https:\/\/b\.example.*--force/s],
+  ])('an unfinished setup does not take over %s', async (_name, file, content, message) => {
+    const port = await freePort()
+    await expect(up({ run: async () => { throw new Error('stopped') } }, port)).rejects.toThrow('stopped')
+    const path = join(home, '.claude-mesh', file)
+    const theirs = content || JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), self_handle: 'al', relay_url: 'https://b.example' })
+    writeFileSync(path, theirs)
+    writeFileSync(join(home, '.claude-mesh', 'admin-relay'), 'https://b.example')
+    await expect(up({}, port)).rejects.toThrow(message)
+    expect(readFileSync(path, 'utf8')).toBe(theirs)
+    expect(readFileSync(join(home, '.claude-mesh', 'admin-relay'), 'utf8')).toBe('https://b.example')
+    const { url } = await up({ force: true }, port)
+    expect(await adminWorks(url)).toBe(200)
+    expect(currentPairing(home)).toEqual({ handle: 'alice', relayUrl: url })
+  })
+
+  it('works on an IPv6 address', async () => {
+    const port = await freePort()
+    const { url } = await up({ listen: async () => ({ host: '::1', port, url: `http://[::1]:${port}` }) })
+    expect(currentPairing(home)).toEqual({ handle: 'alice', relayUrl: url })
   })
 
   it('remembers which relay the admin token is for, also after a move', async () => {

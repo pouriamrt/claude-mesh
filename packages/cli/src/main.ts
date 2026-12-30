@@ -3,11 +3,11 @@ import { homedir, hostname } from 'node:os'
 import { join as joinPath } from 'node:path'
 import spawn from 'cross-spawn'
 import { readAdminToken, resolveAdminRelayUrl, runAdmin } from '../../peer-agent/src/cli/admin.ts'
+import { parse } from '../../peer-agent/src/cli/args.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
 import { runRespond } from '../../peer-agent/src/cli/respond.ts'
 import { runSend } from '../../peer-agent/src/cli/send.ts'
-import { parse } from './args.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
 import { runJoin } from './join.ts'
@@ -85,7 +85,6 @@ function environment(): DoctorOpts {
 
 // The relay rejects labels over 64 characters.
 const deviceLabel = (given?: string): string => (given ?? hostname()).slice(0, 64) || 'device'
-const relayArgs = (relay?: string): string[] => relay === undefined ? [] : ['--relay', relay]
 
 function usageError(name: string): Error {
   return new Error(`usage: ${COMMANDS[name]!.usage}`)
@@ -114,7 +113,7 @@ async function invite(args: string[]): Promise<void> {
   }
   await runInvite({
     handle, reset: v.reset ?? false, yes: v.yes ?? false,
-    relayUrl: resolveAdminRelayUrl(relayArgs(v.relay)), adminToken: readAdminToken(), confirm, out,
+    relayUrl: resolveAdminRelayUrl(v.relay), adminToken: readAdminToken(), confirm, out,
   })
 }
 
@@ -130,7 +129,7 @@ async function pair(args: string[]): Promise<number> {
   const pairCode = positionals[0] ?? process.env.MESH_PAIR_CODE
   if (!pairCode) throw usageError('pair')
   await runPair({
-    relayUrl: resolveRelayUrl(relayArgs(v.relay)),
+    relayUrl: resolveRelayUrl(v.relay),
     pairCode,
     deviceLabel: deviceLabel(v.label),
     home: homedir(),

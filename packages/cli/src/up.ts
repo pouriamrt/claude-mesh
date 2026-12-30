@@ -2,17 +2,18 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { HANDLE_REGEX } from '@claude-mesh/shared'
 import { ulid } from 'ulid'
-import { createUser, listTokens, readAdminRelay, saveAdminRelay, saveAdminToken } from '../../peer-agent/src/cli/admin.ts'
+import { readAdminRelay, saveAdminRelay, saveAdminToken } from '../../peer-agent/src/cli/admin.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { readTokenFile, writePrivate } from '../../peer-agent/src/cli/token-file.ts'
 import { assertTokenNotInRepo } from '../../peer-agent/src/config.ts'
+import { isAdminToken, issueAdminToken, issueHostPairCode } from '../../relay/src/cli/host.ts'
 import { initTeam } from '../../relay/src/cli/init.ts'
 import { startServer } from '../../relay/src/cli/serve.ts'
 import { openDatabase } from '../../relay/src/db/db.ts'
 import { setLogLevel } from '../../relay/src/logger.ts'
 import { HANDLE_RULE } from './invite.ts'
 import { assertInstalled } from './join.ts'
-import type { Listen } from './listen.ts'
+import { plainUrl, type Listen } from './listen.ts'
 import { currentPairing, meshDir } from './pairing.ts'
 import { registerMcp, type Run } from './register.ts'
 
@@ -31,7 +32,10 @@ export interface UpOpts {
 
 const dbPath = (dataDir: string): string => join(dataDir, 'mesh.sqlite')
 const listenPath = (dataDir: string): string => join(dataDir, 'relay.json')
-const hostCodePath = (dataDir: string): string => join(dataDir, 'host.paircode')
+/** Exists from before the team is created until this machine is paired and registered. */
+const unfinishedPath = (dataDir: string): string => join(dataDir, 'setup-unfinished')
+const adminTokenPath = (home: string): string => join(meshDir(home), 'admin-token')
+const HOST_LABEL = 'relay host'
 
 export function readListen(dataDir: string): Listen | undefined {
   try { return JSON.parse(readFileSync(listenPath(dataDir), 'utf8')) as Listen }
@@ -58,16 +62,19 @@ async function askTeam(o: UpOpts): Promise<{ team: string; handle: string }> {
 
 function createTeam(o: UpOpts, relayUrl: string, { team, handle }: { team: string; handle: string }): void {
   mkdirSync(o.dataDir, { recursive: true, mode: 0o700 })
+  writePrivate(unfinishedPath(o.dataDir), '')
   const db = openDatabase(dbPath(o.dataDir))
   try {
     const r = initTeam(db, { team_id: `team_${ulid()}`, team_name: team, admin_handle: handle, admin_display_name: handle })
-    // Written before anything can fail: these secrets exist nowhere else, and the next run resumes from them.
-    const backup = saveAdminToken({ home: o.home, token: r.admin_token, relayUrl })
-    writePrivate(hostCodePath(o.dataDir), r.human_pair_code)
-    if (backup) o.out(`This machine managed another relay. Its admin token is now in ${backup}\n`)
+    keepAdminToken(o, r.admin_token, relayUrl)
   } finally {
     db.close()
   }
+}
+
+function keepAdminToken(o: UpOpts, token: string, relayUrl: string): void {
+  const backup = saveAdminToken({ home: o.home, token, relayUrl })
+  if (backup) o.out(`This machine managed another relay. Its admin token is now in ${backup}\n`)
 }
 
 async function listening(o: UpOpts, at: Listen): Promise<ReturnType<typeof startServer>> {
@@ -95,25 +102,43 @@ function stop(server: ReturnType<typeof startServer>): Promise<void> {
   })
 }
 
-async function pairHost(o: UpOpts, at: Listen): Promise<void> {
-  // Talk to the relay directly: the public URL may be a proxy that isn't running yet.
-  const local = `http://${at.host === '0.0.0.0' ? '127.0.0.1' : at.host === '::' ? '[::1]' : at.host}:${at.port}`
-  const viaLocal = ((url: URL, init: RequestInit) => fetch(new URL(url.pathname, local), init)) as typeof fetch
-  const pair = (pairCode: string) =>
-    runPair({ relayUrl: at.url, pairCode, deviceLabel: 'relay host', home: o.home, fetch: viaLocal, out: () => {} })
+const LOCAL: Record<string, string> = { '0.0.0.0': '127.0.0.1', '::': '::1', '::ffff:0:0': '127.0.0.1' }
+
+/** Can be stopped at any point and run again: it takes nothing from earlier attempts. */
+async function finishSetup(o: UpOpts, at: Listen): Promise<void> {
+  const db = openDatabase(dbPath(o.dataDir))
+  let pairCode: string
   try {
-    await pair(readFileSync(hostCodePath(o.dataDir), 'utf8'))
-  } catch (err) {
-    if (!/code_(consumed|expired)/.test(String(err))) throw err
-    // An earlier run was interrupted after using the code, or long ago. Get a new one.
-    const via = { relayUrl: at.url, adminToken: readTokenFile(join(meshDir(o.home), 'admin-token')), fetch: viaLocal }
-    const me = (await listTokens(via)).find(t => t.current)
-    if (!me) throw err
-    await pair((await createUser({ ...via, handle: me.handle, displayName: me.handle, tier: 'human', force: true })).pair_code)
+    const saved = adminTokenPath(o.home)
+    if (existsSync(saved) && isAdminToken(db, readTokenFile(saved))) saveAdminRelay(o.home, at.url) // it may have moved since
+    else keepAdminToken(o, issueAdminToken(db), at.url)
+    pairCode = issueHostPairCode(db, HOST_LABEL)
+  } finally {
+    db.close()
   }
+  // Talk to the relay directly: the public URL may be a proxy that isn't running yet.
+  const local = plainUrl(LOCAL[at.host] ?? at.host, at.port)
+  const viaLocal = ((url: URL, init: RequestInit) => fetch(new URL(url.pathname, local), init)) as typeof fetch
+  await runPair({ relayUrl: at.url, pairCode, deviceLabel: HOST_LABEL, home: o.home, fetch: viaLocal, out: () => {} })
   const r = await registerMcp({ agent: o.agent, run: o.run })
   if (!r.ok) o.out(`Couldn't register with Claude Code: ${r.reason}\nOnce that is fixed, run:\n  ${r.command}\n`)
-  rmSync(hostCodePath(o.dataDir))
+  rmSync(unfinishedPath(o.dataDir))
+}
+
+/** Refuses before anything that belongs to another team would be replaced. */
+function assertNothingToReplace(o: UpOpts, exists: boolean): void {
+  const current = currentPairing(o.home)
+  const saved = adminTokenPath(o.home)
+  const reasons = [
+    ...(current && !(exists && current.relayUrl === readListen(o.dataDir)?.url) ? [`is paired as "${current.handle}" with ${current.relayUrl}`] : []),
+    ...(existsSync(saved) && !(exists && ownsAdminToken(o.dataDir, saved)) ? ['manages another relay'] : []),
+  ]
+  if (reasons.length > 0) throw new Error(`This machine already ${reasons.join(' and ')}. To replace that with this relay: mesh up --force`)
+}
+
+function ownsAdminToken(dataDir: string, path: string): boolean {
+  const db = openDatabase(dbPath(dataDir))
+  try { return isAdminToken(db, readTokenFile(path)) } finally { db.close() }
 }
 
 function followNewAddress(home: string, from: string | undefined, to: string): void {
@@ -128,14 +153,7 @@ export async function runUp(o: UpOpts): Promise<{ url: string; close: () => Prom
   assertInstalled(o.agent)
   assertTokenNotInRepo(join(meshDir(o.home), 'token'))
   let team = teamName(o.dataDir)
-  if (team === undefined && !o.force) {
-    const current = currentPairing(o.home)
-    const reasons = [
-      ...(current ? [`is paired as "${current.handle}" with ${current.relayUrl}`] : []),
-      ...(existsSync(join(meshDir(o.home), 'admin-token')) ? ['manages another relay'] : []),
-    ]
-    if (reasons.length > 0) throw new Error(`This machine already ${reasons.join(' and ')}. To replace that with a new relay: mesh up --force`)
-  }
+  if (!o.force && (team === undefined || existsSync(unfinishedPath(o.dataDir)))) assertNothingToReplace(o, team !== undefined)
 
   const at = await o.listen()
   if (team === undefined) {
@@ -149,10 +167,7 @@ export async function runUp(o: UpOpts): Promise<{ url: string; close: () => Prom
   try {
     followNewAddress(o.home, readListen(o.dataDir)?.url, at.url)
     writePrivate(listenPath(o.dataDir), JSON.stringify(at, null, 2))
-    if (existsSync(hostCodePath(o.dataDir))) {
-      saveAdminRelay(o.home, at.url) // the first run may have failed at another address
-      await pairHost(o, at)
-    }
+    if (existsSync(unfinishedPath(o.dataDir))) await finishSetup(o, at)
   } catch (err) {
     await stop(server)
     throw err

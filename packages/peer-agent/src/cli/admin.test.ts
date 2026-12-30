@@ -77,11 +77,45 @@ describe('admin token', () => {
   it('bootstrap needs the relay, and remembers it', async () => {
     const src = join(home, 'admin.token')
     writeFileSync(src, OLD)
+    vi.stubEnv('MESH_RELAY', 'https://other.example') // may be a team this machine only joined
     await expect(runAdmin(['bootstrap', '--token-file', src])).rejects.toThrow('--relay')
     expect(existsSync(file('admin-token'))).toBe(false)
     await runAdmin(['bootstrap', '--token-file', src, '--relay', 'https://mine.example/'])
     expect(readFileSync(file('admin-token'), 'utf8')).toBe(OLD)
     expect(readFileSync(file('admin-relay'), 'utf8')).toBe('https://mine.example')
+  })
+  it.each([
+    [['purge-inactive', '--day', '90'], '--day'],
+    [['purge-inactive', '--days', 'abc'], '--days'],
+    [['add-user', '--handle', 'x', '--display-name', '--relay=http://evil.example'], 'usage'],
+    [['add-user', '--handle', 'x', '--tier', 'boss'], '--tier'],
+    [['disable-user', '--handle', 'bob'], '--handle'],
+  ])('refuses %j', async (args, message) => {
+    saveAdminToken({ home, token: OLD, relayUrl: 'https://mine.example' })
+    const fetch = answering(user)
+    vi.stubGlobal('fetch', fetch)
+    await expect(runAdmin(args)).rejects.toThrow(message)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('add-user --force stops on a relay that would revoke the token in use', async () => {
+    saveAdminToken({ home, token: OLD, relayUrl: 'https://mine.example' })
+    const fetch = answering([{ handle: 'alice', tier: 'admin', revoked_at: null }], 200) // before 0.2.0: no `current`
+    vi.stubGlobal('fetch', fetch)
+    await expect(runAdmin(['add-user', '--handle', 'alice', '--force'])).rejects.toThrow(/Update the relay/)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+  it('keeps every token it replaces, byte for byte, with its relay', () => {
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(OLD, 'utf16le')])
+    saveAdminToken({ home, token: OLD, relayUrl: 'https://a.example' })
+    writeFileSync(file('admin-token'), utf16) // as PowerShell writes it
+    expect(saveAdminToken({ home, token: OLD, relayUrl: 'https://a.example' })).toBeUndefined()
+    writeFileSync(file('admin-token'), utf16)
+    saveAdminToken({ home, token: NEW, relayUrl: 'https://b.example' })
+    const second = saveAdminToken({ home, token: 'C'.repeat(43), relayUrl: 'https://c.example' })!
+    expect(readFileSync(file('admin-token.old'))).toEqual(utf16)
+    expect(readFileSync(file('admin-token.old.relay'), 'utf8')).toBe('https://a.example')
+    expect(readFileSync(second, 'utf8')).toBe(NEW)
+    expect(readFileSync(`${second}.relay`, 'utf8')).toBe('https://b.example')
   })
   it('keeps the token it replaces, and tightens permissions', () => {
     saveAdminToken({ home, token: OLD, relayUrl: 'https://mine.example' })

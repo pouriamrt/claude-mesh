@@ -1,5 +1,5 @@
 import { HANDLE_REGEX } from '@claude-mesh/shared'
-import { AdminError, createUser, listTokens } from '../../peer-agent/src/cli/admin.ts'
+import { AdminError, assertResetKeepsAdmin, createUser } from '../../peer-agent/src/cli/admin.ts'
 
 const CODE = /^MESH(-[0-9A-Z]{4}){3}$/
 export const HANDLE_RULE =
@@ -40,11 +40,7 @@ export async function runInvite(o: InviteOpts): Promise<void> {
   if (!HANDLE_REGEX.test(o.handle)) throw new Error(`"${o.handle}" can't be used as a handle. ${HANDLE_RULE}`)
   const via = { relayUrl: o.relayUrl, adminToken: o.adminToken, ...(o.fetch ? { fetch: o.fetch } : {}) }
   if (o.reset) {
-    const tokens = await listTokens(via)
-    const holdsAdmin = tokens.some(t => t.handle === o.handle && t.tier === 'admin' && t.revoked_at === null)
-    if (holdsAdmin && !tokens.some(t => t.current)) {
-      throw new Error(`On this version of the relay, resetting "${o.handle}" would revoke the admin token, and nobody could manage the relay. Update the relay first.`)
-    }
+    await assertResetKeepsAdmin({ ...via, handle: o.handle })
     if (!o.yes && !(await o.confirm(`This disconnects every device "${o.handle}" has paired. Continue?`))) {
       throw new Error('Cancelled. Nothing changed.')
     }

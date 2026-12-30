@@ -32,7 +32,7 @@ export async function chooseListen(o: ChooseOpts): Promise<Listen> {
   return { host, port, url: url ?? plainUrl(host, port) }
 }
 
-const plainUrl = (host: string, port: number): string => `http://${host.includes(':') ? `[${host}]` : host}:${port}`
+export const plainUrl = (host: string, port: number): string => `http://${host.includes(':') ? `[${host}]` : host}:${port}`
 
 /** Returns the canonical form, since "0" and "::0" also mean every interface, and Node takes "" to mean that too. */
 function checkHost(s: string): string {
