@@ -3,7 +3,7 @@
 Lets your team's Claude Code sessions message each other through a small relay that one of you hosts.
 
 ```bash
-npm install -g claude-mesh
+npm install -g @pouria1206/claude-mesh
 
 # host
 mesh up                  # start the relay

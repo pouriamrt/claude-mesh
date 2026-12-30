@@ -72,7 +72,8 @@ try {
   const { filename } = Array.isArray(packed) ? packed[0] : Object.values(packed)[0]
   const prefix = join(root, 'prefix')
   await run('npm', ['install', '-g', '--prefix', prefix, '--no-audit', '--no-fund', join(root, filename)])
-  const installed = win ? join(prefix, 'node_modules', 'claude-mesh') : join(prefix, 'lib', 'node_modules', 'claude-mesh')
+  const { name } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'))
+  const installed = join(prefix, ...(win ? [] : ['lib']), 'node_modules', name)
   const mesh = win ? join(prefix, 'mesh.cmd') : join(prefix, 'bin', 'mesh')
 
   const stub = stubClaude()
@@ -89,7 +90,9 @@ try {
   await waitFor(`the relay\n${up.text}`, () => up.text.includes('Ctrl-C stops the relay'))
   console.log('ok  mesh up')
 
-  const invite = /mesh join '([^']+)'/.exec(await run(mesh, ['invite', 'bob'], as('alice')))[1]
+  const invited = await run(mesh, ['invite', 'bob'], as('alice'))
+  assert.ok(invited.includes(`npm install -g ${name}\n`) || invited.includes(`npm install -g ${name}\r\n`), `invite names another package:\n${invited.replace(/#\S+/, '#…')}`)
+  const invite = /mesh join '([^']+)'/.exec(invited)[1]
   console.log('ok  mesh invite')
 
   const joined = await run(mesh, ['join', invite], as('bob'))

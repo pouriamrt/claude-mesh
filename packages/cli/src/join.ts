@@ -24,7 +24,7 @@ export interface JoinOpts extends DoctorOpts {
 /** npx runs from a cache that gets cleaned, and Claude Code needs a path that lasts. */
 export function assertInstalled(agent: string): void {
   if (/[\\/]_npx[\\/]/.test(agent)) {
-    throw new Error('claude-mesh has to be installed first:\n  npm install -g claude-mesh\nThen run this again with "mesh" instead of "npx claude-mesh".')
+    throw new Error('claude-mesh has to be installed first:\n  npm install -g @pouria1206/claude-mesh\nThen run this again with "mesh" instead of "npx".')
   }
 }
 

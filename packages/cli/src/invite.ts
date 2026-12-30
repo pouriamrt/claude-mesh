@@ -56,7 +56,7 @@ export async function runInvite(o: InviteOpts): Promise<void> {
   })
 
   o.out(`Send this to ${o.handle} over a channel you trust:\n`)
-  o.out(`  npm install -g claude-mesh`)
+  o.out(`  npm install -g @pouria1206/claude-mesh`)
   o.out(`  mesh join '${formatInvite(o.relayUrl, user.pair_code)}'${o.reset ? ' --force' : ''}\n`)
   o.out('Valid once, for 24 hours.')
   if (isLoopback(o.relayUrl)) {

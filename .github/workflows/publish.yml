@@ -3,7 +3,7 @@
 # Currently GHCR-only: we push docker/Dockerfile.relay to GitHub Container
 # Registry as `ghcr.io/<owner>/claude-mesh/relay:<tag>` plus `:latest`.
 #
-# The npm package (packages/cli, published as `claude-mesh`) is published by
+# The npm package (packages/cli, published as `@pouria1206/claude-mesh`) is published by
 # hand: `npm publish` from packages/cli. The other packages stay private.
 name: Publish
 on:

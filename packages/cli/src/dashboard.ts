@@ -33,7 +33,7 @@ export async function runDashboard(o: DashboardOpts): Promise<void> {
   // The admin token may be revoked, or belong to someone else who manages the relay from here.
   if (!res || res.status === 401 || (res.status === 200 && parseAnswer(LoginAnswer, res.text).handle !== me.handle)) res = await login(me.token)
 
-  if (res.status === 404) throw new Error('This relay runs an older version, without a dashboard. Its host can update it: npm install -g claude-mesh, then mesh up')
+  if (res.status === 404) throw new Error('This relay runs an older version, without a dashboard. Its host can update it: npm install -g @pouria1206/claude-mesh, then mesh up')
   if (res.status === 401) throw new Error(REVOKED)
   if (res.status !== 200) throw new Error(`The relay refused: ${res.status} ${res.text}`)
 
