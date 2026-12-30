@@ -73,6 +73,8 @@ export interface AddUserOpts {
   displayName: string
   tier: 'human' | 'admin'
   force?: boolean
+  /** Another device for someone already on the team. Relays before 0.2.0 ignore this. */
+  addDevice?: boolean
   fetch?: typeof globalThis.fetch
   out?: (s: string) => void
 }
@@ -125,6 +127,7 @@ export async function createUser(opts: Omit<AddUserOpts, 'out'>): Promise<AddUse
     body: JSON.stringify({
       handle: opts.handle, display_name: opts.displayName, tier: opts.tier,
       force: opts.force ?? false,
+      ...(opts.addDevice ? { add_device: true } : {}),
     })
   })
   const text = await relayText(res)

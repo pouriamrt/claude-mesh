@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conversations, countdown, isTooLong, joinCommands, revealHidden, route, when } from './lib.js'
+import { conversations, countdown, isTooLong, joinCommands, revealHidden, route, when } from './assets/lib.js'
 
 const peer = (handle: string, online = false) => ({ handle, display_name: handle, online, summary: '', sessions: [] })
 const msg = (id: string, from: string, to: string) => ({ id, from, to, content: id, sent_at: '' })

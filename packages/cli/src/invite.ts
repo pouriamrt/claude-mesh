@@ -28,6 +28,8 @@ export function isLoopback(relayUrl: string): boolean {
 export interface InviteOpts {
   handle: string
   reset: boolean
+  /** For someone already on the team; keeps the devices they have. */
+  addDevice?: boolean
   yes: boolean
   relayUrl: string
   adminToken: string
@@ -47,15 +49,21 @@ export async function runInvite(o: InviteOpts): Promise<void> {
   }
 
   const user = await createUser({
-    ...via, handle: o.handle, displayName: o.handle, tier: 'human', force: o.reset,
+    ...via, handle: o.handle, displayName: o.handle, tier: 'human', force: o.reset, addDevice: o.addDevice ?? false,
   }).catch((err: unknown) => {
     if (err instanceof AdminError && err.status === 409) {
-      throw new Error(`"${o.handle}" already exists. For a new invite: mesh invite ${o.handle} --reset (disconnects their devices)`)
+      if (o.addDevice) throw new Error('This relay runs an older version that allows one device per person. Update the relay first.')
+      throw new Error(`"${o.handle}" already exists.\n  For another device of theirs:  mesh invite ${o.handle} --add-device\n  To replace what they have:     mesh invite ${o.handle} --reset (disconnects their devices)`)
+    }
+    if (err instanceof AdminError && err.status === 404 && o.addDevice) {
+      throw new Error(`"${o.handle}" isn't on the team. To invite them: mesh invite ${o.handle}`)
     }
     throw err
   })
 
-  o.out(`Send this to ${o.handle} over a channel you trust:\n`)
+  o.out(o.addDevice
+    ? `Run this on ${o.handle}'s other machine. The devices already connected keep working.\n`
+    : `Send this to ${o.handle} over a channel you trust:\n`)
   o.out(`  npm install -g claude-mesh`)
   o.out(`  mesh join '${formatInvite(o.relayUrl, user.pair_code)}'${o.reset ? ' --force' : ''}\n`)
   o.out('Valid once, for 24 hours.')

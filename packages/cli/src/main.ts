@@ -8,6 +8,8 @@ import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
 import { runRespond } from '../../peer-agent/src/cli/respond.ts'
 import { runSend } from '../../peer-agent/src/cli/send.ts'
+import { runApprovals } from './approvals.ts'
+import { openBrowser, runDashboard } from './dashboard.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
 import { runJoin } from './join.ts'
@@ -36,7 +38,7 @@ const COMMANDS: Record<string, Command> = {
     run: up,
   },
   invite: {
-    usage: 'mesh invite <handle> [--reset [--yes]] [--relay <url>]',
+    usage: 'mesh invite <handle> [--add-device | --reset [--yes]] [--relay <url>]',
     summary: 'Create an invite for a teammate (host only)',
     run: invite,
   },
@@ -51,6 +53,16 @@ const COMMANDS: Record<string, Command> = {
     ownsHelp: true,
     // stderr, so `mesh claude -p ... | cat` pipes only Claude's output.
     run: args => launchClaude({ args, spawn, out: s => console.error(s) }),
+  },
+  dashboard: {
+    usage: 'mesh dashboard [--print]',
+    summary: 'Open your messages, approvals and team in the browser',
+    run: dashboard,
+  },
+  approvals: {
+    usage: 'mesh approvals [<teammate> | @team | --off]',
+    summary: 'Choose who else may answer your permission prompts',
+    run: approvals,
   },
   doctor: {
     usage: 'mesh doctor',
@@ -105,14 +117,26 @@ async function up(args: string[]): Promise<void> {
   })
 }
 
+async function dashboard(args: string[]): Promise<void> {
+  const { values: { print } } = parse(args, { print: 'boolean' }, 0, COMMANDS.dashboard!.usage)
+  await runDashboard({ home: homedir(), print: print ?? false, open: openBrowser, out })
+}
+
+async function approvals(args: string[]): Promise<void> {
+  const { values: { off }, positionals: [to] } = parse(args, { off: 'boolean' }, 1, COMMANDS.approvals!.usage)
+  if (off && to !== undefined) throw usageError('approvals')
+  await runApprovals({ home: homedir(), to, off: off ?? false, out })
+}
+
 async function invite(args: string[]): Promise<void> {
-  const { values: v, positionals: [handle] } = parse(args, { reset: 'boolean', yes: 'boolean', relay: 'string' }, 1, COMMANDS.invite!.usage)
+  const { values: v, positionals: [handle] } = parse(args, { reset: 'boolean', 'add-device': 'boolean', yes: 'boolean', relay: 'string' }, 1, COMMANDS.invite!.usage)
   if (!handle) throw usageError('invite')
+  if (v.reset && v['add-device']) throw new Error('Use --reset or --add-device, not both: a reset disconnects the devices that --add-device keeps.')
   if (!existsSync(joinPath(meshDir(homedir()), 'admin-token'))) {
     throw new Error('Only the machine that hosts the relay can create invites. Hosting with Docker? See "mesh admin bootstrap" in the README.')
   }
   await runInvite({
-    handle, reset: v.reset ?? false, yes: v.yes ?? false,
+    handle, reset: v.reset ?? false, addDevice: v['add-device'] ?? false, yes: v.yes ?? false,
     relayUrl: resolveAdminRelayUrl(v.relay), adminToken: readAdminToken(), confirm, out,
   })
 }
