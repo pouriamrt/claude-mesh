@@ -117,7 +117,9 @@ input, textarea { background: var(--raised); border: 1px solid var(--edge); bord
 .request { display: grid; gap: 0.625rem; padding: 1rem 1.25rem; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; }
 .request.open { border-color: color-mix(in oklch, var(--on-waiting), var(--line) 50%); }
 .request h2, .request .description { overflow-wrap: anywhere; }
-.request pre { max-height: 20lh; overflow: auto; padding: 0.625rem 0.875rem; background: var(--bg); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+.request pre { padding: 0.625rem 0.875rem; background: var(--bg); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* All of it, in the order it is written: nothing to scroll past, and no letters that turn the line around. */
+.request code, .past code { direction: ltr; unicode-bidi: bidi-override; }
 .request .actions button { min-width: 6.5rem; min-height: 2.5rem; }
 .outcome { font-variant-numeric: tabular-nums; }
 .past { display: grid; gap: 0.5rem; font-size: 0.9375rem; }

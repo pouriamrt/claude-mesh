@@ -97,8 +97,10 @@ export class MessageStore {
       FROM message
       WHERE team_id=? AND id > ?
         AND (to_handle=? OR (to_handle='@team' AND from_handle != ?))
+        -- Whoever has this handle now may not be who had it before.
+        AND (delivered_at IS NULL OR sent_at >= COALESCE((SELECT created_at FROM human WHERE team_id=? AND handle=?), ''))
       ORDER BY id ASC LIMIT 1000
-    `).all(team_id, since_id, to_handle, to_handle) as EnvelopeRow[]
+    `).all(team_id, since_id, to_handle, to_handle, team_id, to_handle) as EnvelopeRow[]
     return rows.map(envelopeFromRow)
   }
 

@@ -229,4 +229,133 @@ describe('dashboard', () => {
     stop = start()
     await vi.waitFor(() => expect($('#join-broken')!.hidden).toBe(false))
   })
+
+  const type = (value: string) => { const box = $<HTMLTextAreaElement>('#compose')!; box.value = value; box.dispatchEvent(new Event('input')) }
+  const sent = () => t.db.prepare('SELECT content FROM message').pluck().all()
+
+  it('leaving while a message is being sent does not send it twice or lose what you type next', async () => {
+    await open('bob', '#/chat/alice')
+    const real = globalThis.fetch
+    let release = () => {}
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      const res = await real(path, init)
+      if (path === '/v1/messages') await new Promise<void>(r => { release = r })
+      return res
+    })
+    type('once')
+    button('Send').click()
+    await vi.waitFor(() => expect(sent()).toEqual(['once']))
+    go('#/approvals')
+    go('#/chat/alice')
+    expect($<HTMLTextAreaElement>('#compose')!.readOnly).toBe(true)
+    button('Send').click()
+    release()
+    await vi.waitFor(() => expect($<HTMLTextAreaElement>('#compose')!.value).toBe(''))
+    expect(sent()).toEqual(['once'])
+  })
+  it('a retry after leaving and coming back is still not a second message', async () => {
+    await open('bob', '#/chat/alice')
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      const res = await real(path, init)
+      if (path === '/v1/messages') throw new TypeError('connection lost')
+      return res
+    })
+    type('once')
+    button('Send').click()
+    await see('.composer .error', "Can't reach the relay")
+    vi.stubGlobal('fetch', real)
+    go('#/approvals')
+    go('#/chat/alice')
+    button('Send').click()
+    await vi.waitFor(() => expect($<HTMLTextAreaElement>('#compose')!.value).toBe(''))
+    expect(sent()).toEqual(['once'])
+  })
+  it('messages that arrive while the page is closed are unread when it opens again', async () => {
+    await say('alice', 'bob', 'old')
+    await open('bob')
+    stop()
+    await say('alice', 'bob', 'new')
+    document.body.innerHTML = body
+    stop = start()
+    await see('#conversations [href="#/chat/alice"] .count', '1')
+  })
+  it('"Skip to content" stays on the page', async () => {
+    await open('bob', '#/approvals')
+    const event = new Event('click', { cancelable: true, bubbles: true })
+    $('.skip')!.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(document.activeElement?.id).toBe('main')
+  })
+  it('an old tab that is signed out leaves a newer sign-in alone', async () => {
+    await open('bob')
+    const newer = await t.signIn(t.tokens.bob)
+    localStorage.setItem('mesh.session', newer)
+    t.db.prepare("DELETE FROM web_session WHERE rowid=(SELECT MIN(rowid) FROM web_session)").run()
+    await see('#signin-reason', 'session has ended')
+    expect(localStorage.getItem('mesh.session')).toBe(newer)
+  })
+  it('asks before a link signs you in as someone else', async () => {
+    await open('bob')
+    const link = async (who: 'bob' | 'carol') => {
+      history.replaceState(null, '', `/#login=${(await t.call(t.tokens[who], 'POST', '/v1/web/login')).body.code}`)
+      window.dispatchEvent(new Event('hashchange'))
+    }
+    await link('carol')
+    const dialog = $<HTMLDialogElement>('#confirm')!
+    await see('#confirm-title', 'Sign in as carol?')
+    dialog.close('no')
+    await see('#me', 'You are bob')
+    expect(t.db.prepare("SELECT COUNT(*) AS n FROM web_session WHERE token_id='tk_carol'").get()).toEqual({ n: 0 })
+    await link('carol')
+    await vi.waitFor(() => expect(dialog.open).toBe(true))
+    dialog.close('yes')
+    await see('#me', 'You are carol')
+    expect($<HTMLTextAreaElement>('#compose')!.value).toBe('')
+  })
+  it('an answer you gave is not undone by a poll that started before it', async () => {
+    await ask('alice', 'bob')
+    await open('bob', '#/approvals')
+    const real = globalThis.fetch
+    let release: (() => void) | undefined
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      const res = await real(path, init)
+      if (path.startsWith('/v1/web/state') && !release) await new Promise<void>(r => { release = r })
+      return res
+    })
+    vi.advanceTimersByTime(3000)
+    await vi.waitFor(() => expect(release).toBeDefined())
+    button('Allow').click()
+    await see('.request .outcome', 'Allowed by you')
+    release!()
+    await new Promise(r => setImmediate(r))
+    expect(text('.request .outcome')).toBe('Allowed by you')
+  })
+
+  it('checks who has joined before replacing an invite', async () => {
+    await open('alice', '#/team')
+    const { body: { pair_code } } = await t.call(t.tokens.alice, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'dave' })
+    await see('.people', /dave.*Hasn't joined yet/)
+    await t.call(null, 'POST', '/v1/auth/pair', { pair_code, device_label: 'x' })
+    button('New invite: dave').click()
+    await see('#confirm-title', 'New invite for dave?')
+    $<HTMLDialogElement>('#confirm')!.close('yes')
+    await see('.result pre', /--force$/)
+  })
+  it('notices when an invited person joins', async () => {
+    await open('alice', '#/team')
+    const { body: { pair_code } } = await t.call(t.tokens.alice, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'dave' })
+    await see('.people', /Hasn't joined yet/)
+    await t.call(null, 'POST', '/v1/auth/pair', { pair_code, device_label: 'daves-laptop' })
+    await vi.waitFor(() => { vi.advanceTimersByTime(3000); expect(text('.people')).toContain('daves-laptop') })
+  })
+  it('someone removed before they joined can still be brought back', async () => {
+    await open('alice', '#/team')
+    await t.call(t.tokens.alice, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'dave' })
+    await see('.people', 'dave')
+    button('Remove: dave').click()
+    $<HTMLDialogElement>('#confirm')!.close('yes')
+    await see('.people', /dave.*Removed/)
+    expect(button('New invite: dave')).toBeDefined()
+  })
 })

@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { isValidMessageId, type MessageId } from '@claude-mesh/shared'
 import { bearerAuth, type AuthContext } from '../auth/middleware.ts'
+import { answersSince, requestKey } from '../messages/history.ts'
 import type { Deps } from '../deps.ts'
 
 const Body = z.object({
@@ -17,7 +18,7 @@ interface RequestRow {
   content: string
   from_handle: string
   meta_json: string
-  thread_root: string | null
+  sent_at: string
 }
 
 export function permissionRoute(deps: Deps) {
@@ -34,7 +35,7 @@ export function permissionRoute(deps: Deps) {
     // to_handle='@team' covers ask_team routing: a broadcast request is
     // answerable by any team human, first verdict wins (spec §5).
     const rows = deps.db.prepare(`
-      SELECT id, content, from_handle, meta_json, thread_root
+      SELECT id, content, from_handle, meta_json, sent_at
       FROM message
       WHERE team_id=? AND kind='permission_request' AND to_handle IN (?, '@team') AND from_handle != ?
       ORDER BY id DESC LIMIT 50
@@ -50,9 +51,7 @@ export function permissionRoute(deps: Deps) {
     const exp = req.meta.expires_at ? new Date(req.meta.expires_at).getTime() : 0
     if (exp && exp < Date.now()) return c.json({ error: 'request_expired' }, 410)
 
-    const answered = deps.db.prepare(
-      "SELECT from_handle AS \"by\" FROM message WHERE thread_root=? AND in_reply_to=? AND kind='permission_verdict'"
-    ).get(req.thread_root ?? req.id, req.id) as { by: string } | undefined
+    const answered = answersSince(deps.db, team, req.sent_at).get(requestKey(req.from_handle, req.meta))
     if (answered) return c.json({ error: 'already_answered', by: answered.by }, 409)
 
     const meta: Record<string, string> = {

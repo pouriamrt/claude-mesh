@@ -2,6 +2,8 @@ import { explain } from './api.js'
 import { confirmAction, copyable, h, setText } from './dom.js'
 import { HANDLE, joinCommands, when } from './lib.js'
 
+const REFRESH_MS = 2500 // on every poll, but not on every countdown tick
+
 /** @typedef {{ id: string, label: string, tier: string, created_at: string, revoked_at: string | null, handle: string, current: boolean }} Device */
 
 /** @param {import('./app.js').Ctx} ctx */
@@ -21,27 +23,37 @@ export function teamView(ctx) {
       h('label', { for: 'invite-handle' }, 'Invite a teammate'),
       h('div', { class: 'row' }, input, inviteButton),
       h('p', { id: 'invite-help', class: 'quiet' }, 'Choose their handle, the short name people send messages to. Lowercase letters, digits, _ and -.')),
-    error, result, h('h2', {}, 'People'), people)
+    error, result, h('h2', {}, 'People'),
+    h('p', { class: 'quiet' }, 'To connect another machine of your own, run ', h('code', {}, 'mesh add-device'), ' on this one.'), people)
 
-  /** @type {Device[] | null} */
-  let devices = null
-  let peersKey = ''
+  /** @type {Device[]} */
+  let devices = []
+  /** @type {Array<{ handle: string, removed: boolean }>} */
+  let team = []
+  let loads = 0
+  let loadedAt = -Infinity
+  let drawn = ''
 
   /** @param {() => Promise<void>} action @param {Record<string, string>} [known] */
   async function run(action, known) {
     setText(error, '')
-    try { await action() } catch (err) { setText(error, explain(err, known)) }
-    await load()
+    try {
+      await action()
+      await load()
+    } catch (err) {
+      setText(error, explain(err, known))
+    }
     ctx.refresh()
   }
 
   async function load() {
-    try {
-      devices = await ctx.call('GET', '/v1/admin/tokens')
-      draw()
-    } catch (err) {
-      setText(error, explain(err))
-    }
+    const mine = ++loads
+    loadedAt = performance.now()
+    const [users, tokens] = await Promise.all([ctx.call('GET', '/v1/admin/users'), ctx.call('GET', '/v1/admin/tokens')])
+    if (mine !== loads) return
+    team = users
+    devices = tokens.filter((/** @type {Device} */ d) => d.revoked_at === null)
+    draw()
   }
 
   /** @param {string} handle @param {{ pair_code: string }} answer @param {string} note @param {boolean} [replace] */
@@ -75,17 +87,15 @@ export function teamView(ctx) {
     inviteButton.toggleAttribute('disabled', false)
   }
 
-  const addDevice = (/** @type {string} */ handle) => run(async () => {
-    showInvite(handle, await create(handle, { add_device: true }), `Run this on ${handle === state.me.handle ? 'your' : `${handle}'s`} other machine. The devices already connected keep working.`)
-  })
-
-  /** @param {string} handle @param {boolean} connected */
-  async function reset(handle, connected) {
+  /** @param {string} handle */
+  const reset = handle => run(async () => {
+    await load() // they may have joined since the list was drawn
+    const connected = devices.some(d => d.handle === handle)
     if (connected && !await confirmAction({
       title: `New invite for ${handle}?`, text: `Every device ${handle} has connected stops working right away.`, action: 'Disconnect and create invite',
     })) return
-    await run(async () => showInvite(handle, await create(handle, { force: true }), `Send this to ${handle} over a channel you trust:`, connected))
-  }
+    showInvite(handle, await create(handle, { force: true }), `Send this to ${handle} over a channel you trust:`, connected)
+  })
 
   /** @param {string} handle */
   async function remove(handle) {
@@ -113,8 +123,7 @@ export function teamView(ctx) {
       h('div', { class: 'row' },
         h('h3', {}, handle, me && h('span', { class: 'quiet' }, ' (you)')),
         h('div', { class: 'actions' },
-          active && own.length > 0 && action('Add a device', handle, () => { void addDevice(handle) }),
-          !me && action('New invite', handle, () => { void reset(handle, own.length > 0) }),
+          !me && action('New invite', handle, () => { void reset(handle) }),
           !me && active && action('Remove', handle, () => { void remove(handle) }))),
       own.length === 0 && h('p', { class: 'quiet' }, active ? "Hasn't joined yet" : 'Removed'),
       own.length > 0 && h('ul', { class: 'devices' }, ...own.map(d => h('li', { class: 'row' },
@@ -123,23 +132,19 @@ export function teamView(ctx) {
   }
 
   function draw() {
-    if (!devices) return
-    const live = Map.groupBy(devices.filter(d => d.revoked_at === null), d => d.handle)
-    const active = state.peers.map(p => p.handle)
-    const removed = [...new Set(devices.map(d => d.handle))].filter(name => !active.includes(name))
+    const key = JSON.stringify([team, devices])
+    if (key === drawn) return
+    drawn = key
     const focused = document.activeElement?.getAttribute('aria-label')
     people.replaceChildren(
-      ...active.map(name => person(name, live.get(name) ?? [], true)),
-      ...removed.map(name => person(name, [], false)))
+      ...team.toSorted((a, b) => Number(a.removed) - Number(b.removed))
+        .map(p => person(p.handle, devices.filter(d => d.handle === p.handle), !p.removed)))
     if (focused) /** @type {HTMLElement | null} */ (people.querySelector(`[aria-label="${CSS.escape(focused)}"]`))?.focus()
   }
 
   function update() {
-    const key = JSON.stringify(state.peers.map(p => p.handle))
-    if (key === peersKey) return
-    peersKey = key
-    draw()
-    void load()
+    if (performance.now() - loadedAt < REFRESH_MS) return
+    load().catch(err => setText(error, explain(err)))
   }
 
   return { el, update, title: 'Manage team', focus: null }

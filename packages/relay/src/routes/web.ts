@@ -31,7 +31,7 @@ export function webRoute(deps: Deps) {
     // Otherwise a stolen session could renew itself forever.
     if (c.get('token').session) return c.json({ error: 'device_token_required' }, 403)
     const { secret, expires_at } = issue('login', c.get('token').id)
-    return c.json({ code: secret, expires_at })
+    return c.json({ code: secret, expires_at, handle: c.get('human').handle })
   })
 
   app.post('/session', rateLimit({ windowMs: 60_000, max: 20, key: clientIp }), async c => {
@@ -44,7 +44,8 @@ export function webRoute(deps: Deps) {
     `).get(hashToken(parsed.data.code), deps.now().toISOString()) as { token_id: string } | undefined
     if (!used) return c.json({ error: 'invalid_code' }, 400)
     const { secret, expires_at } = issue('session', used.token_id)
-    return c.json({ token: secret, expires_at })
+    const { handle } = deps.db.prepare('SELECT h.handle FROM token t JOIN human h ON h.id=t.human_id WHERE t.id=?').get(used.token_id) as { handle: string }
+    return c.json({ token: secret, expires_at, handle })
   })
 
   app.delete('/session', auth, c => {

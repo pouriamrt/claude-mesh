@@ -48,7 +48,9 @@ export function approvalsView(ctx) {
       try {
         await ctx.call('POST', '/v1/permission/respond', { request_id: request.request_id, message_id: request.id, verdict })
         const latest = state.requests.find(r => r.id === request.id)
-        if (latest) latest.answer = { by: state.me.handle, behavior: verdict, at: new Date().toISOString() }
+        const given = { by: state.me.handle, behavior: verdict, at: new Date().toISOString() }
+        state.answered.set(request.id, given)
+        if (latest) latest.answer = given
       } catch (err) {
         setText(error, explain(err, {
           already_answered: 'Someone else answered first.',

@@ -88,4 +88,18 @@ describe('signing in to the dashboard', () => {
     await t.call(t.tokens.bob, 'POST', '/v1/web/login')
     expect(t.db.prepare('SELECT COUNT(*) AS n FROM web_session').get()).toEqual({ n: 1 })
   })
+  it('cannot outlive itself or end the device it came from', async () => {
+    const t = team()
+    const session = await t.signIn(t.tokens.alice)
+    const refused = { status: 403, body: { error: 'device_token_required' } }
+    expect(await t.call(session, 'POST', '/v1/auth/revoke')).toEqual(refused)
+    expect(await t.call(session, 'POST', '/v1/auth/device-code')).toEqual(refused)
+    expect(await t.call(session, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'd', tier: 'admin' })).toEqual(refused)
+    expect((await t.call(session, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'd' })).status).toBe(201)
+    expect((await t.call(t.tokens.alice, 'GET', '/v1/admin/tokens')).status).toBe(200)
+  })
+  it('login says who it is for', async () => {
+    const t = team()
+    expect((await t.call(t.tokens.bob, 'POST', '/v1/web/login')).body.handle).toBe('bob')
+  })
 })

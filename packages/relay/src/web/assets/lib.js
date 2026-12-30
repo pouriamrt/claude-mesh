@@ -43,10 +43,10 @@ export function conversations({ me, peers, messages, seen }) {
 
 /**
  * Makes characters visible that could make a command look like a different one: control codes,
- * zero-width characters and right-to-left overrides.
+ * invisible characters, unusual blanks and text direction overrides.
  * @param {string} s
  */
-export const revealHidden = s => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]|[\u{e0000}-\u{e0fff}]/gu,
+export const revealHidden = s => s.replace(/(?![ \n\t])[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu,
   c => `\\u{${c.codePointAt(0)?.toString(16)}}`)
 
 /** @param {number} seconds */

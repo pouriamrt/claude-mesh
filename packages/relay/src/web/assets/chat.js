@@ -5,8 +5,13 @@ import { EVERYONE, isTooLong, peerOf, when } from './lib.js'
 const PAGE_SIZE = 50 // what the relay returns at most
 const NEAR_BOTTOM_PX = 60
 
-/** @type {Map<string, string>} Unsent text survives switching between conversations. */
+// Both outlive the view, which is rebuilt whenever you switch conversations. Keyed by who is writing to whom.
+/** @type {Map<string, string>} */
 const drafts = new Map()
+/** @type {Map<string, { content: string, key: string, sending: boolean, error: string }>} The last message not known to have arrived. */
+const outbox = new Map()
+
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
 
 /**
  * @param {import('./app.js').Ctx} ctx
@@ -16,6 +21,7 @@ export function chatView(ctx, peer) {
   const { state } = ctx
   const everyone = peer === EVERYONE
   const name = everyone ? 'Everyone' : peer
+  const id = `${state.me.handle}/${peer}`
   const audience = everyone ? "everyone's Claude" : `${peer}'s Claude`
 
   const status = h('p', { class: 'quiet' })
@@ -25,9 +31,8 @@ export function chatView(ctx, peer) {
   const scroller = h('div', { class: 'scroller', tabindex: '0', role: 'region', 'aria-label': `Messages with ${name}` }, older, empty, log)
 
   const box = /** @type {HTMLTextAreaElement} */ (h('textarea', {
-    id: 'compose', rows: '1', placeholder: `Message ${audience}`, oninput: () => { drafts.set(peer, box.value); setText(error, '') }, onkeydown: onKey,
+    id: 'compose', rows: '1', placeholder: `Message ${audience}`, oninput, onkeydown: onKey,
   }))
-  box.value = drafts.get(peer) ?? ''
   const error = h('p', { class: 'error', role: 'alert' })
   const button = h('button', { class: 'primary' }, 'Send')
   const form = h('form', { class: 'composer', onsubmit: send },
@@ -40,9 +45,15 @@ export function chatView(ctx, peer) {
 
   /** @type {Map<string, { el: HTMLElement, state: HTMLElement }>} */
   const shown = new Map()
-  let sending = false
-  /** @type {{ content: string, key: string } | undefined} */
-  let attempt
+  let problem = ''
+
+  function oninput() {
+    drafts.set(id, box.value)
+    problem = ''
+    const last = outbox.get(id)
+    if (last) last.error = ''
+    setText(error, '')
+  }
 
   /** @param {KeyboardEvent} e */
   function onKey(e) {
@@ -56,31 +67,30 @@ export function chatView(ctx, peer) {
   async function send(e) {
     e.preventDefault()
     const content = box.value.trim()
-    if (!content || sending) return
-    if (isTooLong(content)) return setText(error, 'That is over the 64 KB limit. Shorten it or send it in parts.')
-    // Sending the same text again after a lost answer reuses the key, so the relay doesn't deliver it twice.
-    if (attempt?.content !== content) {
-      attempt = { content, key: [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('') }
+    const last = outbox.get(id)
+    if (!content || last?.sending) return
+    drafts.set(id, box.value)
+    if (isTooLong(content)) {
+      problem = 'That is over the 64 KB limit. Shorten it or send it in parts.'
+      return update()
     }
-    sending = true
-    box.readOnly = true
-    button.toggleAttribute('disabled', true)
-    setText(error, '')
+    // Sending the same text again after a lost answer reuses the key, so the relay doesn't deliver it twice.
+    const attempt = { content, key: last?.content === content ? last.key : newKey(), sending: true, error: '' }
+    outbox.set(id, attempt)
+    problem = ''
+    update()
     try {
       const sent = await ctx.call('POST', '/v1/messages', { to: peer, kind: 'chat', content }, { 'idempotency-key': attempt.key })
-      attempt = undefined
-      box.value = ''
-      drafts.delete(peer)
+      outbox.delete(id)
+      drafts.delete(id)
       state.messages.set(sent.id, sent)
       if (!everyone && sent.delivered_at === null) state.waiting.add(sent.id)
       scroller.scrollTop = scroller.scrollHeight
-      ctx.render()
     } catch (err) {
-      setText(error, explain(err, { invalid_message: `${name} is no longer on the team.` }))
+      attempt.error = explain(err, { invalid_message: `${name} is no longer on the team.` })
     } finally {
-      sending = false
-      box.readOnly = false
-      button.toggleAttribute('disabled', false)
+      attempt.sending = false
+      ctx.render()
     }
   }
 
@@ -98,7 +108,8 @@ export function chatView(ctx, peer) {
       update()
       scroller.scrollTop = scroller.scrollHeight - fromEnd
     } catch (err) {
-      setText(error, explain(err))
+      problem = explain(err)
+      update()
     } finally {
       older.toggleAttribute('disabled', false)
     }
@@ -146,6 +157,12 @@ export function chatView(ctx, peer) {
     const here = everyone || state.peers.some(p => p.handle === peer)
     form.hidden = !here
     gone.hidden = here
+    const last = outbox.get(id)
+    const draft = drafts.get(id) ?? ''
+    if (box.value !== draft) box.value = draft
+    box.readOnly = last?.sending ?? false
+    button.toggleAttribute('disabled', last?.sending ?? false)
+    setText(error, last?.error || problem)
     if (atBottom) scroller.scrollTop = scroller.scrollHeight
   }
 

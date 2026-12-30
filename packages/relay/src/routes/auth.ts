@@ -1,8 +1,10 @@
 import { Hono, type Context } from 'hono'
+import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
+import { PAIR_CODE_TTL_MS } from '@claude-mesh/shared'
 import { ulid } from 'ulid'
 import { generateRawToken, hashToken } from '../auth/hash.ts'
-import { parsePairCode } from '../auth/pair-code.ts'
+import { generatePairCode, parsePairCode } from '../auth/pair-code.ts'
 import { clientIp, rateLimit } from '../middleware/rate-limit.ts'
 import { logJson } from '../logger.ts'
 import { bearerAuth, isTokenActive, type AuthContext } from '../auth/middleware.ts'
@@ -76,9 +78,27 @@ export function authRoute(deps: Deps) {
     })
   })
 
-  const revoke = new Hono<{ Variables: AuthContext }>()
-  revoke.use('*', bearerAuth(deps.db, { requireTier: 'human' }))
-  revoke.post('/', c => {
+  // A stolen browser session must not turn into a device, or end the one it came from.
+  const device = createMiddleware<{ Variables: AuthContext }>(async (c, next) => {
+    if (c.get('token').session) return c.json({ error: 'device_token_required' }, 403)
+    await next()
+  })
+  const auth = bearerAuth(deps.db, { requireTier: 'human' })
+
+  // Only the person themselves: with a code for someone else, an admin could read that person's messages unnoticed.
+  app.post('/device-code', auth, device, c => {
+    const code = generatePairCode()
+    const now = deps.now()
+    const { id, handle } = c.get('human')
+    const expires_at = new Date(now.getTime() + PAIR_CODE_TTL_MS).toISOString()
+    deps.db.prepare("INSERT INTO pair_code(code_hash,human_id,tier,expires_at,created_at) VALUES (?,?,'human',?,?)")
+      .run(hashToken(code), id, expires_at, now.toISOString())
+    deps.db.prepare("INSERT INTO audit_log(team_id,at,actor_human_id,event,detail_json) VALUES (?,?,?,'user.add_device',?)")
+      .run(c.get('team_id'), now.toISOString(), id, JSON.stringify({ handle }))
+    return c.json({ handle, pair_code: code, expires_at })
+  })
+
+  app.post('/revoke', auth, device, c => {
     const tokenId = c.get('token').id
     const nowIso = deps.now().toISOString()
     deps.db.prepare("UPDATE token SET revoked_at=? WHERE id=?").run(nowIso, tokenId)
@@ -91,7 +111,6 @@ export function authRoute(deps: Deps) {
     deps.fanout.disconnectUnless(id => isTokenActive(deps.db, id))
     return c.json({ ok: true })
   })
-  app.route('/revoke', revoke)
 
   return app
 }

@@ -100,4 +100,20 @@ describe('dashboard state', () => {
     const session = await t.signIn(t.tokens.bob)
     expect(await t.call(session, 'GET', '/v1/stream')).toEqual({ status: 403, body: { error: 'device_token_required' } })
   })
+  it('stays small however much a teammate sends', async () => {
+    const junk = '\u0001'.repeat(60_000)
+    for (let i = 0; i < 50; i++) {
+      t.db.prepare(`INSERT INTO message(id,v,team_id,from_handle,to_handle,kind,content,meta_json,sent_at) VALUES (?,1,'t1','carol','@team','permission_request',?,?,?)`)
+        .run(`msg_${String(i).padStart(26, '0')}`, junk, JSON.stringify({ request_id: 'abcde', tool_name: junk, input_preview: junk }), new Date().toISOString())
+    }
+    const { requests } = await state('bob')
+    expect(requests).toHaveLength(50)
+    expect(JSON.stringify(requests).length).toBeLessThan(2_000_000)
+    expect(requests[0].input).toMatch(/ … \[cut off here\]$/)
+  })
+  it('looks things up by index, not by reading every message', () => {
+    const plan = (sql: string) => (t.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map(r => r.detail).join('\n')
+    expect(plan("SELECT id FROM message WHERE team_id='t' AND from_handle='a' AND kind='chat' AND to_handle<>'@team' AND delivered_at IS NULL")).toContain('idx_message_undelivered')
+    expect(plan("SELECT id FROM message WHERE team_id='t' AND kind='permission_request' AND sent_at>='x'")).toContain('idx_message_kind')
+  })
 })

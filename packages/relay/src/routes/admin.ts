@@ -17,7 +17,6 @@ const CreateUserBody = z.object({
   // updated, and a fresh paircode minted. Old paired devices stop working.
   force: z.boolean().default(false),
   // When true, only mint a paircode for someone already here. Their other devices keep working.
-  add_device: z.boolean().default(false),
 })
 
 interface AuditRow {
@@ -40,13 +39,14 @@ export function adminRoute(deps: Deps) {
     const parsed = CreateUserBody.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
     const team = c.get('team_id')
-    const { handle, display_name, tier, force, add_device } = parsed.data
+    const { handle, display_name, tier, force } = parsed.data
     const existing = deps.db.prepare(
-      "SELECT id, display_name, disabled_at FROM human WHERE team_id=? AND handle=?"
-    ).get(team, handle) as { id: string; display_name: string; disabled_at: string | null } | undefined
+      "SELECT id FROM human WHERE team_id=? AND handle=?"
+    ).get(team, handle) as { id: string } | undefined
 
-    if (add_device && (!existing || existing.disabled_at !== null)) return c.json({ error: 'not_found' }, 404)
-    if (existing && !force && !add_device) return c.json({ error: 'handle_taken' }, 409)
+    // The new admin device would outlive the browser session that made it.
+    if (tier === 'admin' && c.get('token').session) return c.json({ error: 'device_token_required' }, 403)
+    if (existing && !force) return c.json({ error: 'handle_taken' }, 409)
 
     const code = generatePairCode()
     const now = deps.now().toISOString()
@@ -54,15 +54,15 @@ export function adminRoute(deps: Deps) {
     const humanId = existing?.id ?? `h_${ulid()}`
 
     const tx = deps.db.transaction(() => {
-      if (add_device) {
-        // Nothing to change: the new paircode is all it takes.
-      } else if (existing) {
+      if (existing) {
         // Reset path: reuse the row, revoke old tokens, invalidate pending
         // paircodes, clear any disabled tombstone, refresh display_name.
         // The token making this request survives: it may be the only admin token.
+        // created_at limits what they can read back, so an admin who resets someone
+        // and takes their place doesn't get that person's old messages.
         deps.db.prepare(
-          "UPDATE human SET display_name=?, disabled_at=NULL WHERE id=?"
-        ).run(display_name, existing.id)
+          "UPDATE human SET display_name=?, disabled_at=NULL, created_at=? WHERE id=?"
+        ).run(display_name, now, existing.id)
         deps.db.prepare(
           "UPDATE token SET revoked_at=? WHERE human_id=? AND revoked_at IS NULL AND id<>?"
         ).run(now, existing.id, c.get('token').id)
@@ -80,15 +80,21 @@ export function adminRoute(deps: Deps) {
       deps.db.prepare(
         "INSERT INTO audit_log(team_id,at,actor_human_id,event,detail_json) VALUES (?,?,?,?,?)"
       ).run(
-        team, now, c.get('human').id, add_device ? 'user.add_device' : existing ? 'user.reset' : 'user.create',
+        team, now, c.get('human').id, existing ? 'user.reset' : 'user.create',
         JSON.stringify({ handle, tier })
       )
     })
     tx()
     return c.json({
-      handle, display_name: add_device ? existing!.display_name : display_name, tier, pair_code: code, expires_at: expires,
-      reset: Boolean(existing) && !add_device,
+      handle, display_name, tier, pair_code: code, expires_at: expires,
+      reset: Boolean(existing),
     }, existing ? 200 : 201)
+  })
+
+  app.get('/users', c => {
+    const rows = deps.db.prepare('SELECT handle, disabled_at FROM human WHERE team_id=? ORDER BY handle')
+      .all(c.get('team_id')) as Array<{ handle: string; disabled_at: string | null }>
+    return c.json(rows.map(r => ({ handle: r.handle, removed: r.disabled_at !== null })))
   })
 
   app.delete('/users/:handle', c => {

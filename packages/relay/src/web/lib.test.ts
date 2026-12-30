@@ -30,6 +30,9 @@ describe('text', () => {
     expect(revealHidden('rm \u202egnp.x\u200b\u001b[2K\u{e0041}')).toBe('rm \\u{202e}gnp.x\\u{200b}\\u{1b}[2K\\u{e0041}')
     expect(revealHidden('line one\n\tline two, é 日本')).toBe('line one\n\tline two, é 日本')
   })
+  it('reveals every kind of blank and invisible character', () => {
+    for (const c of ['\u034f', '\u17b4', '\u180b', '\u2800', '\u00a0', '\u2003', '\u3000', '\ufffb', '\u{1d173}', '\r']) expect(revealHidden(`a${c}b`), c).toMatch(/^a\\u\{[0-9a-f]+\}b$/)
+  })
   it('counts down', () => { expect([countdown(299.5), countdown(9), countdown(0)]).toEqual(['4:59', '0:09', '0:00']) })
   it('measures length in bytes', () => {
     expect(isTooLong('a'.repeat(65_536))).toBe(false)

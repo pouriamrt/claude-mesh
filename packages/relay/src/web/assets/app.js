@@ -1,7 +1,7 @@
 import { ApiError, call, explain } from './api.js'
 import { approvalsView, isOpen } from './approvals.js'
 import { chatView } from './chat.js'
-import { $, copyable, h, setText } from './dom.js'
+import { $, confirmAction, copyable, h, setText } from './dom.js'
 import { conversations, EVERYONE, INVITE_CODE, joinCommands, peerOf, route } from './lib.js'
 import { teamView } from './team.js'
 
@@ -13,6 +13,7 @@ import { teamView } from './team.js'
  * @property {Map<string, import('./lib.js').Message>} messages
  * @property {Set<string>} waiting Messages of mine that nobody has received yet.
  * @property {import('./lib.js').Request[]} requests Newest first.
+ * @property {Map<string, NonNullable<import('./lib.js').Request['answer']>>} answered Answers given here, which a slower poll may not know yet.
  * @property {Set<string>} complete Conversations loaded back to their start.
  * @property {() => number} age Seconds since the relay last answered. Avoids comparing its clock with ours.
  *
@@ -24,6 +25,8 @@ import { teamView } from './team.js'
  */
 
 const SESSION = 'mesh.session'
+const HANDLE = 'mesh.handle'
+const BEFORE_EVERYTHING = `msg_${'0'.repeat(26)}`
 const POLL_MS = { visible: 3_000, hidden: 15_000 }
 
 const signInErrors = { invalid_code: 'That sign-in link was already used or is more than two minutes old.' }
@@ -41,7 +44,6 @@ function markCurrent(link, current) {
 
 /** @param {string} [reason] */
 function askToSignIn(reason) {
-  localStorage.removeItem(SESSION)
   $('signin-reason').hidden = !reason
   setText($('signin-reason'), reason ?? '')
   document.title = 'Sign in · claude-mesh'
@@ -61,7 +63,12 @@ async function signIn() {
   const code = /^#login=([\w-]+)$/.exec(location.hash)?.[1]
   if (!code) return
   history.replaceState(null, '', '/')
-  const { token } = await call(null, 'POST', '/v1/web/session', { code })
+  const { token, handle } = await call(null, 'POST', '/v1/web/session', { code })
+  const last = localStorage.getItem(HANDLE)
+  // Anyone on the team can make a link to their own account, and you would then write as them.
+  if (last && last !== handle && !await confirmAction({
+    title: `Sign in as ${handle}?`, text: `This browser was last signed in as ${last}. Only continue if you opened this link yourself.`, action: 'Sign in',
+  })) return void call(token, 'DELETE', '/v1/web/session').catch(() => {})
   localStorage.setItem(SESSION, token)
 }
 
@@ -71,12 +78,12 @@ export function start() {
   let stop
   let ended = false
   async function enter() {
-    stop?.()
-    stop = undefined
     if (location.pathname === '/join') return showInvite()
     let problem
     try { await signIn() } catch (err) { problem = explain(err, signInErrors) }
     if (ended) return
+    stop?.()
+    stop = undefined
     // An old link is no reason to end a session that still works.
     const token = localStorage.getItem(SESSION)
     if (token) stop = run(token)
@@ -85,6 +92,7 @@ export function start() {
   // `mesh dashboard` may reuse this tab, which only changes the part after "#".
   const onHash = () => { if (location.pathname === '/join' || location.hash.startsWith('#login=')) void enter() }
   addEventListener('hashchange', onHash)
+  $('skip').onclick = (/** @type {Event} */ e) => { e.preventDefault(); $('main').focus() }
   void enter()
   return () => { ended = true; removeEventListener('hashchange', onHash); stop?.() }
 }
@@ -103,7 +111,7 @@ function run(token) {
   /** @type {State} */
   const state = {
     me: { handle: '', display_name: '', admin: false }, team: '', peers: [], messages: new Map(), waiting: new Set(),
-    requests: [], complete: new Set(), age: () => (performance.now() - answeredAt) / 1000,
+    requests: [], answered: new Map(), complete: new Set(), age: () => (performance.now() - answeredAt) / 1000,
   }
   /** @type {Record<string, string>} The last message read in each conversation. */
   let seen = {}
@@ -119,8 +127,7 @@ function run(token) {
         return await call(token, method, path, body, headers)
       } catch (err) {
         if (err instanceof ApiError && err.status === 401 && !off.signal.aborted) {
-          stop()
-          askToSignIn('Your session has ended.')
+          leave('Your session has ended.')
         }
         throw err
       }
@@ -137,6 +144,14 @@ function run(token) {
     clearInterval(ticker)
     $('notice').hidden = true
     $('main').replaceChildren()
+  }
+
+  /** @param {string} reason */
+  function leave(reason) {
+    // Another tab may have signed in again since.
+    if (localStorage.getItem(SESSION) === token) localStorage.removeItem(SESSION)
+    stop()
+    askToSignIn(reason)
   }
 
   async function poll() {
@@ -165,13 +180,16 @@ function run(token) {
     const known = new Set(state.requests.map(r => r.id))
     answeredAt = performance.now()
     Object.assign(state, { me: news.me, team: news.team.name, peers: news.peers, waiting: new Set(news.waiting), requests: news.requests })
+    for (const r of state.requests) r.answer ??= state.answered.get(r.id) ?? null
     const fresh = news.messages.filter((/** @type {{ id: string }} */ m) => !state.messages.has(m.id))
     for (const m of news.messages) state.messages.set(m.id, m)
     // Only the relay's own list moves the cursor: a message I just sent may be newer than one I haven't been told about.
-    cursor = news.messages.at(-1)?.id ?? cursor
+    cursor = news.messages.at(-1)?.id ?? cursor ?? BEFORE_EVERYTHING
 
     if (first) {
       seen = JSON.parse(localStorage.getItem(seenKey()) ?? 'null') ?? everythingRead()
+      localStorage.setItem(seenKey(), JSON.stringify(seen))
+      localStorage.setItem(HANDLE, state.me.handle)
       screen('app')
     } else {
       const from = new Set(fresh.filter((/** @type {{ from: string }} */ m) => m.from !== state.me.handle).map((/** @type {{ from: string }} */ m) => `Message from ${m.from}.`))
@@ -255,8 +273,7 @@ function run(token) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll() }, { signal: off.signal })
   $('signout').addEventListener('click', async () => {
     try { await call(token, 'DELETE', '/v1/web/session') } catch { /* it still ends within 24 hours */ }
-    stop()
-    askToSignIn('You are signed out.')
+    leave('You are signed out.')
   }, { signal: off.signal })
 
   void poll()
