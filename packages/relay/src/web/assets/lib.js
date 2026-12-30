@@ -65,4 +65,4 @@ export function when(iso, now = new Date()) {
 
 /** @param {string} origin @param {string} code @param {boolean} [replace] The person has an older pairing to replace. */
 export const joinCommands = (origin, code, replace = false) =>
-  `npm install -g claude-mesh\nmesh join '${origin}/join#${code}'${replace ? ' --force' : ''}`
+  `npm install -g @pouria1206/claude-mesh\nmesh join '${origin}/join#${code}'${replace ? ' --force' : ''}`

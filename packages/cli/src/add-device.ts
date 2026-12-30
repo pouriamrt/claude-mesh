@@ -16,7 +16,7 @@ export async function runAddDevice(o: { home: string; out: (s: string) => void; 
   const text = await relayText(res)
   if (res.status !== 200) throw new Error(`The relay refused: ${res.status} ${text}`)
   o.out(`Run this on your other machine. This one stays connected.\n`)
-  o.out('  npm install -g claude-mesh')
+  o.out('  npm install -g @pouria1206/claude-mesh')
   o.out(`  mesh join '${formatInvite(me.relayUrl, parseAnswer(Answer, text).pair_code)}'\n`)
   o.out(`Valid once, for 24 hours. Whoever uses it becomes "${me.handle}", so keep it to yourself.`)
   if (isLoopback(me.relayUrl)) o.out('The relay only listens on this machine. Restart it with mesh up --host <address> first.')

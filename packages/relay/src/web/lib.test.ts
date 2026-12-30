@@ -45,6 +45,6 @@ describe('text', () => {
     expect(when(new Date(2025, 5, 14, 9, 5).toISOString(), now)).toContain('2025')
   })
   it('writes the commands to join', () => {
-    expect(joinCommands('http://r:1', 'MESH-A', true)).toBe("npm install -g claude-mesh\nmesh join 'http://r:1/join#MESH-A' --force")
+    expect(joinCommands('http://r:1', 'MESH-A', true)).toBe("npm install -g @pouria1206/claude-mesh\nmesh join 'http://r:1/join#MESH-A' --force")
   })
 })

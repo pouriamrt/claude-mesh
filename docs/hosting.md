@@ -52,7 +52,7 @@ The image is `ghcr.io/pouriamrt/claude-mesh/relay`. Pin a version instead of `la
 4. On your own machine, save the admin token to a file, import it, delete the file, and join:
 
    ```bash
-   npm install -g claude-mesh
+   npm install -g @pouria1206/claude-mesh
    mesh admin bootstrap --token-file ./admin.token --relay http://100.64.0.1:8443
    rm ./admin.token
    mesh join 'http://100.64.0.1:8443/join#<the pair code>'
@@ -83,7 +83,7 @@ A reset replaces every device that person has. Whoever uses the new invite sees 
 
 ## Updating
 
-Run `npm install -g claude-mesh@latest`, then restart `mesh up` and Claude Code. For Docker:
+Run `npm install -g @pouria1206/claude-mesh@latest`, then restart `mesh up` and Claude Code. For Docker:
 
 ```bash
 docker pull ghcr.io/pouriamrt/claude-mesh/relay:latest

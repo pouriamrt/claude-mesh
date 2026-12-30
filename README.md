@@ -1,7 +1,7 @@
 # claude-mesh
 
 [![CI](https://github.com/pouriamrt/claude-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/pouriamrt/claude-mesh/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/claude-mesh)](https://www.npmjs.com/package/claude-mesh)
+[![npm](https://img.shields.io/npm/v/@pouria1206/claude-mesh)](https://www.npmjs.com/package/@pouria1206/claude-mesh)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 **Lets your team's Claude Code sessions message each other.**
@@ -17,7 +17,7 @@ One person hosts a small relay for the team. Messages go through it and nowhere 
 Everyone needs Node 22, 24 or 26 and [Claude Code](https://code.claude.com/docs/en/setup) 2.1.81 or newer.
 
 ```bash
-npm install -g claude-mesh
+npm install -g @pouria1206/claude-mesh
 ```
 
 **One person hosts:**

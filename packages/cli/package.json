@@ -1,6 +1,6 @@
 {
-  "name": "claude-mesh",
-  "version": "0.2.0",
+  "name": "@pouria1206/claude-mesh",
+  "version": "0.2.1",
   "description": "Let your team's Claude Code sessions message each other through a relay you host",
   "license": "MIT",
   "author": "Pouria Mortezaagha",
@@ -16,6 +16,7 @@
   "engines": { "node": ">=22" },
   "bin": { "mesh": "dist/cli.js", "claude-mesh": "dist/cli.js" },
   "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "scripts": {
     "build": "node build.mjs",
     "prepack": "node build.mjs",

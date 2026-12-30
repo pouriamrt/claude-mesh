@@ -69,7 +69,7 @@ describe('runJoin', () => {
   it.each(['/home/a/.npm/_npx/123/node_modules/claude-mesh/dist/agent.js', 'C:\\npm\\_npx\\1\\dist\\agent.js'])(
     'stops before pairing when run through npx (%s)', async agent => {
       const invite = await invited('bob')
-      await expect(doJoin(invite, { agent })).rejects.toThrow('npm install -g claude-mesh')
+      await expect(doJoin(invite, { agent })).rejects.toThrow('npm install -g @pouria1206/claude-mesh')
       expect(await doJoin(invite)).toBe(true)
     })
 
