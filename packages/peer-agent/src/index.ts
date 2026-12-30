@@ -17,6 +17,10 @@ import { ReplyLimiter } from './reply-limiter.ts'
 import { pathToFileURL } from 'node:url'
 import { logJson } from './logger.ts'
 
+// `claude mcp list` starts us only to health-check, then kills us within milliseconds.
+// Streaming that early would take queued messages no session ever sees.
+const STREAM_START_DELAY_MS = 2_000
+
 async function main(): Promise<void> {
   const cfg = loadConfig()
   assertTokenNotInRepo(cfg.token_path)
@@ -108,6 +112,9 @@ async function main(): Promise<void> {
     onAuthError: () => { logJson('error', 'peer.auth_failed'); process.exit(2) },
   })
   await server.connect(new StdioServerTransport())
+  // Without this an agent whose session died stays online and swallows messages.
+  process.stdin.once('end', () => process.exit(0))
+  await new Promise(resolve => setTimeout(resolve, STREAM_START_DELAY_MS))
   stream.start().catch(err => {
     logJson('error', 'peer.stream.fatal', {
       err: String(err instanceof Error ? err.message : err),
