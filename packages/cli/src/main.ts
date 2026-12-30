@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join as joinPath } from 'node:path'
 import spawn from 'cross-spawn'
@@ -180,8 +180,11 @@ async function pair(args: string[]): Promise<number> {
 function help(): string {
   const width = Math.max(...Object.keys(COMMANDS).map(c => c.length))
   const lines = Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(width)}  ${c.summary}`)
-  return ['usage: mesh <command>', '', ...lines, '', 'mesh <command> --help shows the options.'].join('\n')
+  return ['usage: mesh <command>', '', ...lines, '', 'mesh <command> --help shows the options. mesh --version shows the version.'].join('\n')
 }
+
+// package.json is one level up from both src/ and the bundled dist/.
+const version = (): string => JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 const isHelp = (a: string | undefined): boolean => a === '--help' || a === '-h'
 
@@ -189,6 +192,10 @@ export async function main(argv: string[]): Promise<number> {
   const [name, ...args] = argv
   if (name === undefined || isHelp(name) || name === 'help') {
     out(help())
+    return 0
+  }
+  if (name === '--version' || name === '-v') {
+    out(version())
     return 0
   }
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined

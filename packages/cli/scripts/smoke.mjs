@@ -72,7 +72,7 @@ try {
   const { filename } = Array.isArray(packed) ? packed[0] : Object.values(packed)[0]
   const prefix = join(root, 'prefix')
   await run('npm', ['install', '-g', '--prefix', prefix, '--no-audit', '--no-fund', join(root, filename)])
-  const { name } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'))
+  const { name, version } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'))
   const installed = join(prefix, ...(win ? [] : ['lib']), 'node_modules', name)
   const mesh = win ? join(prefix, 'mesh.cmd') : join(prefix, 'bin', 'mesh')
 
@@ -83,6 +83,9 @@ try {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|mesh_.*|claude_config_dir)$/i.test(k)))
     return { cwd: home, env: { ...env, PATH: stub + delimiter + process.env.PATH, HOME: home, USERPROFILE: home } }
   }
+
+  assert.equal((await run(mesh, ['--version'], as('alice'))).trim(), version)
+  console.log('ok  mesh --version')
 
   // Started through node, not the shim, so that kill() reaches it on Windows.
   const up = start(process.execPath, [join(installed, 'dist', 'cli.js'), 'up', '--team', 't', '--handle', 'alice',

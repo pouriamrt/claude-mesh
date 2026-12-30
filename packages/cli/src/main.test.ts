@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from './main.ts'
@@ -28,6 +28,11 @@ describe('main', () => {
   it('<command> --help prints that command\'s usage', async () => {
     expect(await main(['send', '--help'])).toBe(0)
     expect(printed).toContain('mesh send <to> <content>')
+  })
+  it.each(['--version', '-v'])('%s prints the version of the package', async flag => {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    expect(await main([flag])).toBe(0)
+    expect(printed).toBe(`${version}\n`)
   })
   it('rejects an unknown command', async () => {
     expect(await main(['nope'])).toBe(2)

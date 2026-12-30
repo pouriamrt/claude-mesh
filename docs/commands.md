@@ -1,6 +1,6 @@
 # Commands
 
-`mesh <command> --help` shows a command's options.
+`mesh <command> --help` shows a command's options. `mesh --version` shows which version you have.
 
 ## Every day
 
