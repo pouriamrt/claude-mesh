@@ -60,6 +60,43 @@ describe('revocation reaches open streams', () => {
     expect(seen).not.toContain('secret')
   })
 
+  const undelivered = () => (db.prepare("SELECT COUNT(*) AS n FROM message WHERE to_handle='bob' AND delivered_at IS NULL").get() as { n: number }).n
+
+  it.each<[string, (r: ReadableStreamDefaultReader<Uint8Array>) => unknown]>([
+    ['revoked', () => call(admin, 'DELETE', '/v1/admin/users/bob')],
+    ['disconnected', r => r.cancel()],
+  ])('keeps the backlog of a device %s while receiving it', async (_name, stop) => {
+    for (let i = 0; i < 30; i++) await call(admin, 'POST', '/v1/messages', { to: 'bob', kind: 'chat', content: `m${i}` })
+    const reader = (await call(bob, 'GET', '/v1/stream')).body!.getReader()
+    await reader.read()
+    await stop(reader)
+    let received = 1
+    for (let r = await reader.read(); !r.done; r = await reader.read()) received++
+    await new Promise(r => setTimeout(r, 20))
+    expect(received).toBeLessThan(5)
+    expect(undelivered()).toBeGreaterThan(25)
+    expect(fanout.isOnline('t1', 'bob')).toBe(false)
+  })
+
+  it.each<[string, () => string, string, unknown, string]>([
+    ['an admin request', () => admin, '/v1/admin/users', { handle: 'mallory', display_name: 'm', tier: 'admin' }, "SELECT 1 FROM human WHERE handle='mallory'"],
+    ['a message', () => bob, '/v1/messages', { to: 'alice', kind: 'chat', content: 'late' }, 'SELECT 1 FROM message'],
+  ])('refuses %s whose body arrives after the token was revoked', async (_name, token, path, body, trace) => {
+    let send!: () => void
+    const held = new ReadableStream<Uint8Array>({
+      start(c) { send = () => { c.enqueue(new TextEncoder().encode(JSON.stringify(body))); c.close() } },
+    })
+    const pending = app.request(path, {
+      method: 'POST', body: held, duplex: 'half',
+      headers: { authorization: `Bearer ${token()}`, 'content-type': 'application/json', 'content-length': String(JSON.stringify(body).length) },
+    } as RequestInit)
+    await new Promise(r => setTimeout(r, 20))
+    db.prepare('UPDATE token SET revoked_at=?').run(new Date().toISOString())
+    send()
+    expect((await pending).status).toBe(401)
+    expect(db.prepare(trace).get()).toBeUndefined()
+  })
+
   it('leaves other people connected', async () => {
     const reader = await openStream(admin, 'alice')
     await call(admin, 'DELETE', '/v1/admin/users/bob')

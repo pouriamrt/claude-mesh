@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect, beforeEach } from 'vitest'
@@ -51,10 +51,13 @@ describe.skipIf(process.platform === 'win32')('database file permissions', () =>
     const dir = mkdtempSync(join(tmpdir(), 'mesh-db-'))
     chmodSync(dir, 0o755)
     const path = join(dir, 'mesh.sqlite')
-    if (exists) writeFileSync(path, '', { mode: 0o644 })
+    // Left open, so the -wal and -shm files from an older version are still there.
+    const old = exists ? openDatabase(path) : undefined
+    if (exists) for (const f of readdirSync(dir)) chmodSync(join(dir, f), 0o644)
     const db = openDatabase(path)
     const modes = readdirSync(dir).map(f => [f, statSync(join(dir, f)).mode & 0o777])
     db.close()
+    old?.close()
     rmSync(dir, { recursive: true })
     expect(modes).toContainEqual(['mesh.sqlite-wal', 0o600])
     expect(modes.every(m => m[1] === 0o600)).toBe(true)

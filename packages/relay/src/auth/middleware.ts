@@ -71,6 +71,11 @@ export function bearerAuth(
     }
     if (row.revoked_at !== null) return c.json({ error: 'unauthorized' }, 401)
     if (row.disabled_at !== null) return c.json({ error: 'unauthorized' }, 401)
+    if (c.req.raw.body) {
+      // The body can arrive long after the headers. Hono caches it, so handlers read it without waiting.
+      await c.req.text()
+      if (!isTokenActive(db, row.token_id)) return c.json({ error: 'unauthorized' }, 401)
+    }
     // Tier is a capability hierarchy: admin ⊇ human. An admin token can
     // satisfy a human-tier gate (send messages, list peers, etc.), but a
     // human token never reaches admin-only routes.

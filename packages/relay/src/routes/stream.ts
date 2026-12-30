@@ -22,11 +22,15 @@ export function streamRoute(deps: Deps) {
       const handle = c.get('human').handle
       const token_id = c.get('token').id
 
+      const canReceive = () => !stream.aborted && isTokenActive(deps.db, token_id)
+
       const backlog = since
         ? deps.store.fetchSince(team_id, handle, since)
         : deps.store.fetchPendingFor(team_id, handle)
       for (const e of backlog) {
+        if (!canReceive()) return
         await stream.writeSSE({ event: 'message', data: JSON.stringify(e) })
+        if (!canReceive()) return // the write may have waited, and it doesn't report a lost client
         deps.store.markDelivered(e.id)
       }
 
@@ -37,7 +41,7 @@ export function streamRoute(deps: Deps) {
         handle,
         team_id,
         token_id,
-        close: () => cleanup(),
+        close: () => { cleanup(); stream.abort() },
         deliver: (e: Envelope) => {
           queue.push(JSON.stringify(e))
           notify?.()
@@ -58,8 +62,7 @@ export function streamRoute(deps: Deps) {
         notify?.()
       }
       c.req.raw.signal?.addEventListener('abort', cleanup)
-      // Either may have happened while the backlog was being written.
-      if (c.req.raw.signal?.aborted || !isTokenActive(deps.db, token_id)) cleanup()
+      if (c.req.raw.signal?.aborted || !canReceive()) cleanup()
 
       try {
         while (!closed) {
@@ -71,6 +74,7 @@ export function streamRoute(deps: Deps) {
           }
           const payload = queue.shift()!
           await stream.writeSSE({ event: 'message', data: payload })
+          if (closed || stream.aborted) return
           const parsed = JSON.parse(payload) as Envelope
           deps.store.markDelivered(parsed.id)
         }

@@ -17,10 +17,12 @@ export function openDatabase(path: string): Db {
   return db
 }
 
-/** Messages and pair-code hashes live here. SQLite gives its -wal and -shm files the same mode. */
+/** Messages and pair-code hashes live here. SQLite gives new -wal and -shm files the same mode. */
 function makePrivate(path: string): void {
   closeSync(openSync(path, 'a', 0o600))
-  try { chmodSync(path, 0o600) } catch { /* not the owner, as with some Docker volumes */ }
+  for (const file of [path, `${path}-wal`, `${path}-shm`]) {
+    try { chmodSync(file, 0o600) } catch { /* missing, or not the owner, as with some Docker volumes */ }
+  }
 }
 
 /**
