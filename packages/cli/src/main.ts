@@ -1,4 +1,5 @@
 import { homedir, hostname } from 'node:os'
+import spawn from 'cross-spawn'
 import { readAdminToken, runAdmin } from '../../peer-agent/src/cli/admin.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
@@ -8,12 +9,15 @@ import { argValue } from './args.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
 import { runJoin } from './join.ts'
+import { launchClaude } from './launch.ts'
 import { confirm } from './prompt.ts'
 import { agentPath, registerMcp, runCommand } from './register.ts'
 
 interface Command {
   usage: string
   summary: string
+  /** Set when --help belongs to the program being started. */
+  ownsHelp?: true
   /** Resolves to an exit code; nothing means success. */
   run: (args: string[]) => Promise<number | void>
 }
@@ -30,6 +34,13 @@ const COMMANDS: Record<string, Command> = {
     usage: "mesh join '<invite>' [--label <device>] [--force]",
     summary: 'Join a team with the invite its host sent you',
     run: join,
+  },
+  claude: {
+    usage: 'mesh claude [claude arguments]',
+    summary: "Start Claude Code so teammates' messages can arrive",
+    ownsHelp: true,
+    // stderr, so `mesh claude -p ... | cat` pipes only Claude's output.
+    run: args => launchClaude({ args, spawn, out: s => console.error(s) }),
   },
   doctor: {
     usage: 'mesh doctor',
@@ -122,7 +133,7 @@ export async function main(argv: string[]): Promise<number> {
     console.error(`Unknown command "${name}". See mesh --help.`)
     return 2
   }
-  if (isHelp(args[0])) {
+  if (isHelp(args[0]) && !command.ownsHelp) {
     out(`${command.summary}\n\nusage: ${command.usage}`)
     return 0
   }
