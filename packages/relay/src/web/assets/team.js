@@ -8,7 +8,7 @@ import { HANDLE, joinCommands, when } from './lib.js'
 export function teamView(ctx) {
   const { state } = ctx
   const input = /** @type {HTMLInputElement} */ (h('input', {
-    id: 'invite-handle', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true, maxlength: '32', placeholder: 'bob',
+    id: 'invite-handle', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true, maxlength: '32',
     'aria-describedby': 'invite-help',
   }))
   const inviteButton = h('button', { class: 'primary' }, 'Create invite')

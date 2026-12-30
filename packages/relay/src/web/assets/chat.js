@@ -124,7 +124,7 @@ export function chatView(ctx, peer) {
     const p = state.peers.find(x => x.handle === peer)
     if (!p) return ''
     const where = [...new Set(p.sessions.map(s => [s.repo ?? s.cwd, s.branch].filter(Boolean).join(' · ')).filter(Boolean))]
-    return [p.online ? 'Online' : 'Offline', p.online ? p.summary : '', ...(p.online ? where : [])].filter(Boolean).join(', ')
+    return [p.online ? 'Online' : 'Offline', p.online ? p.summary : '', ...(p.online ? where : [])].filter(Boolean).join(' · ')
   }
 
   function update() {

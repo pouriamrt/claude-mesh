@@ -141,7 +141,7 @@ describe('dashboard', () => {
     const cards = () => [...document.querySelectorAll<HTMLElement>('.request')]
     expect(cards().map(c => c.querySelector('h2')!.textContent)).toEqual(["alice's Claude wants to use Bash", "carol's Claude wants to use Bash"])
     expect(text('#nav-approvals')).toContain('2 waiting')
-    cards()[0]!.querySelector<HTMLButtonElement>('button.primary')!.click()
+    button('Allow').click()
     await see('.request .outcome', 'Allowed by you')
     expect(cards()).toHaveLength(2)
     expect(t.db.prepare("SELECT to_handle, meta_json FROM message WHERE kind='permission_verdict'").all())

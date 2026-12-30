@@ -4,6 +4,7 @@
   --side: light-dark(oklch(0.955 0.007 200), oklch(0.17 0.012 215));
   --raised: light-dark(oklch(1 0 0), oklch(0.245 0.014 215));
   --line: light-dark(oklch(0.88 0.01 200), oklch(0.33 0.016 215));
+  --edge: light-dark(oklch(0.62 0.015 205), oklch(0.56 0.018 210)); /* 3:1 against every surface */
   --text: light-dark(oklch(0.25 0.02 215), oklch(0.93 0.008 200));
   --quiet: light-dark(oklch(0.48 0.02 215), oklch(0.73 0.015 205));
   --accent: light-dark(oklch(0.45 0.08 192), oklch(0.8 0.09 190));
@@ -38,18 +39,18 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 button, input, textarea { font: inherit; color: inherit; }
 button {
   min-height: 2.25rem; padding: 0.25rem 0.875rem; cursor: pointer;
-  background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--raised); border: 1px solid var(--edge); border-radius: var(--radius);
   transition: background-color 150ms, border-color 150ms;
 }
-button:hover { border-color: var(--quiet); }
+button:hover { border-color: var(--text); }
 button:active { background: var(--selected); }
 button:disabled { opacity: 0.55; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover { background: color-mix(in oklch, var(--accent), var(--text) 18%); }
 button.danger { background: var(--danger); border-color: var(--danger); color: var(--bg); font-weight: 600; }
-button.plain { background: none; border-color: transparent; color: var(--quiet); padding-inline: 0.5rem; }
+button.plain { background: none; border-color: transparent; color: var(--quiet); padding-inline: calc(0.75rem - 1px); }
 button.plain:hover { color: var(--text); text-decoration: underline; }
-input, textarea { background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.375rem 0.75rem; min-height: 2.25rem; caret-color: var(--accent); }
+input, textarea { background: var(--raised); border: 1px solid var(--edge); border-radius: var(--radius); padding: 0.375rem 0.75rem; min-height: 2.25rem; caret-color: var(--accent); }
 ::placeholder { color: var(--quiet); opacity: 1; }
 
 .skip { position: absolute; inset: 0.5rem auto auto 0.5rem; z-index: 1; padding: 0.5rem 1rem; background: var(--raised); }
@@ -143,6 +144,7 @@ dialog::backdrop { background: oklch(0.15 0.01 215 / 0.5); overflow: hidden; ove
   #app { grid-template-columns: minmax(0, 1fr); }
   body:not(.home) #side, body.home #main { display: none; }
   #side { border: 0; padding-top: 1rem; }
+  .links a[aria-current] { background: none; font-weight: inherit; }
   .links a, .back { min-height: 2.75rem; }
   .back { display: flex; align-items: center; }
   .chat > header, .scroller, .composer { padding-inline: 1rem; }

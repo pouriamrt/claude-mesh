@@ -30,7 +30,7 @@ export function approvalsView(ctx) {
   function card(request) {
     const outcome = h('p', { class: 'outcome', role: 'status' })
     const error = h('p', { class: 'error', role: 'alert' })
-    const allow = h('button', { type: 'button', class: 'primary', onclick: () => answer('allow') }, 'Allow')
+    const allow = h('button', { type: 'button', onclick: () => answer('allow') }, 'Allow')
     const deny = h('button', { type: 'button', onclick: () => answer('deny') }, 'Deny')
     const actions = h('div', { class: 'actions' }, allow, deny)
     const input = revealHidden(request.input)
