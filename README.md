@@ -219,7 +219,6 @@ docker run -d --name mesh-relay --restart unless-stopped \
 | `mesh send` returns `"delivered_at": null` | Recipient's `claude-mesh-peers` MCP isn't connected. They need to restart Claude with the `--dangerously-load-development-channels` flag. |
 | Tools load but no `<channel>` tags appear | Missing the `--dangerously-load-development-channels server:claude-mesh-peers` flag on `claude` launch. |
 | `mesh: command not found` | `npm link` didn't wire PATH — rerun from `packages/peer-agent/`, or invoke `node packages/peer-agent/dist/cli.js …` directly. |
-| `better-sqlite3` install fails on clone-and-build | Use Node 22 or 24, not 25 (no prebuilt binaries yet). |
 | Port 8443 unreachable from another machine | Check firewall / Tailscale / whatever network path you picked. `curl http://<relay-host>:8443/health` from the client. |
 | `pair failed: 400 code_consumed` | Paircodes are single-use. Admin runs `mesh admin add-user --handle <h> --force` to revoke old tokens and mint a fresh paircode for the same handle. |
 | `add-user failed: 409 handle_taken` | The handle already exists (possibly disabled). Re-use it: `mesh admin add-user --handle <h> --force` — revokes any existing tokens, invalidates old paircodes, re-enables if disabled, and mints a fresh paircode. **Warning: running `--force` again after pairing will revoke the fresh token you just got.** |
@@ -407,7 +406,7 @@ See `packages/shared/src/channel.ts`.
 
 - **Claude Code v2.1.80+** (v2.1.81+ for permission relay), signed in with `claude.ai` or a Claude Console API key. Research-preview `claude/channel` is not available on Amazon Bedrock, Google Cloud, or Microsoft Foundry.
 - Team / Enterprise orgs: admin must enable channels via the `channelsEnabled` policy.
-- **Node 22+** with pnpm 10 for local dev. Native `better-sqlite3` binding is built via `node-gyp` if no prebuilt exists for your Node version (MSVC on Windows, `build-essential` on Linux).
+- **Node 22, 24 or 26**, plus pnpm 10 for local dev. `better-sqlite3` ships its binaries for Linux, macOS and Windows on x64 and arm64, so nothing is compiled.
 - For Docker: a Linux host with Docker + DNS if you're using the bundled Caddy TLS.
 
 ## Running the project
@@ -418,10 +417,9 @@ This section takes you from a fresh clone to a working relay with two humans sen
 
 | Tool | Version | Notes |
 |---|---|---|
-| Node | 22 or 24 | 25 has no prebuilt `better-sqlite3`; `node-gyp` will compile from source if you're on 25. |
+| Node | 22, 24 or 26 | |
 | pnpm | 10.x | `corepack enable && corepack prepare pnpm@10 --activate` works fine. |
 | Git | any recent | |
-| C++ toolchain | only if no prebuilt | MSVC Build Tools on Windows, `build-essential` on Debian/Ubuntu, Xcode CLI on macOS. Needed the first time `better-sqlite3` compiles. |
 
 Check everything:
 
@@ -645,9 +643,6 @@ If alice's Claude then replies:
 
 **Relay exits immediately on `init` with `refusing to init: db exists`**
 The `init` subcommand is one-shot by design. Delete `./.mesh-data/mesh.sqlite*` to start over. Existing teams/users/tokens are in that file.
-
-**`better-sqlite3` install fails during `pnpm install`**
-The native binding is being compiled from source because no prebuilt matches your Node version. Install MSVC Build Tools (Windows) or `build-essential` + `python3` (Debian). Or downgrade to Node 22/24, which have prebuilt binaries.
 
 **`pair failed: 400 invalid_code`**
 The pair code is either malformed, already consumed (single-use), or expired (24h default TTL). Generate a fresh one with `mesh admin add-user`.

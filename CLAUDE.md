@@ -12,7 +12,7 @@ The original design docs live in `docs/superpowers/` (spec + 33-task plan) but `
 
 ## Commands
 
-The repo is a **pnpm 10 workspace**. Node 22 or 24 (25 lacks prebuilt `better-sqlite3`). Run from the repo root.
+The repo is a **pnpm 10 workspace**. Node 22, 24 or 26. Run from the repo root.
 
 ```bash
 pnpm install                                   # install all workspace deps
@@ -62,7 +62,6 @@ Every change is a TDD cycle: **failing test → RED → implement → GREEN → 
 - `warning: LF will be replaced by CRLF` on `git add` is cosmetic.
 - Forward slashes in paths inside commands; `\` breaks Git Bash tools.
 - Node's `homedir()` reads `USERPROFILE` on Windows — running two mesh identities on one machine requires overriding `USERPROFILE` for one of them (no `MESH_HOME` var yet).
-- `better-sqlite3` needs MSVC Build Tools if no prebuilt binding matches your Node.
 
 ## Gotchas already paid for (don't re-hit)
 

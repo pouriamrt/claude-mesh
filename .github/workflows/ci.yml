@@ -13,13 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runtime: [node-22, bun-1.2]
+        runtime: [node-22, node-24, node-26, bun-1.2]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-      - if: matrix.runtime == 'node-22'
+      - if: startsWith(matrix.runtime, 'node-')
         uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: "${{ matrix.runtime == 'node-22' && '22' || matrix.runtime == 'node-24' && '24' || '26' }}", cache: pnpm }
       - if: matrix.runtime == 'bun-1.2'
         uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.2.x }
