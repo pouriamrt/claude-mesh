@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `claude-mesh` is a **networked messaging substrate for Claude Code instances**: a self-hosted HTTP relay + per-Claude MCP channel server that lets Claudes on different machines DM, broadcast, thread, and approve tool-permissions for each other. Built on Anthropic's research-preview `claude/channel` MCP extension.
 
-**Status: software-complete and released.** All 33 plan tasks are done; the relay ships as a Docker image (`ghcr.io/pouriamrt/claude-mesh/relay`, published on `v*.*.*` tags). DMs and the full permission round trip (request → approver's Claude → user verdict → requester's dialog) were verified live on 2.1.328 (Windows, 2026-11-19) and again on 2.1.358 (Linux, 2026-12-30: two `mesh claude` sessions in tmux, the approval given in the dashboard). `-p` can't register channels, so such a check needs interactive sessions. Not covered live: two separate machines and `ask_team` routing. Known limits are in README §Before you rely on it and SECURITY.md — keep them honest.
+**Status: software-complete and released.** The CLI is on npm as `@pouria1206/claude-mesh`, and the relay is a Docker image (`ghcr.io/pouriamrt/claude-mesh/relay`, published on `v*.*.*` tags). DMs and the full permission round trip (request → approver's Claude → user verdict → requester's dialog) were verified live on 2.1.328 (Windows, 2026-11-19) and again on 2.1.358 (Linux, 2026-12-30: two `mesh claude` sessions in tmux, the approval given in the dashboard). `-p` can't register channels, so such a check needs interactive sessions. `ask_team` routing was verified there too. Two separate machines were only tried on v0.1 (`assets/demo.mp4`), not since. Known limits are in README §Before you rely on it and SECURITY.md — keep them honest.
 
 README.md is one page for users; the rest is in `docs/` (`hosting`, `commands`, `troubleshooting`, `how-it-works`) and `CONTRIBUTING.md`. `docs/superpowers/` (design docs and plans) is **gitignored** — local-only.
 
@@ -18,7 +18,7 @@ The repo is a **pnpm 10 workspace**. Node 22, 24 or 26. Run from the repo root.
 pnpm install                                   # install all workspace deps
 pnpm -r build                                  # build every package
 pnpm -r typecheck                              # tsc --noEmit across the workspace
-pnpm -r exec vitest run                        # full suite (~510 tests)
+pnpm -r exec vitest run                        # full suite (~530 tests)
 pnpm -r test:ci                                # vitest run + coverage thresholds
 
 # Scope to one package:
