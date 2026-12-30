@@ -1,8 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { HANDLE_REGEX } from '@claude-mesh/shared'
 import { ulid } from 'ulid'
+import { createUser, listTokens, readAdminRelay, saveAdminRelay, saveAdminToken } from '../../peer-agent/src/cli/admin.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
+import { readTokenFile, writePrivate } from '../../peer-agent/src/cli/token-file.ts'
+import { assertTokenNotInRepo } from '../../peer-agent/src/config.ts'
 import { initTeam } from '../../relay/src/cli/init.ts'
 import { startServer } from '../../relay/src/cli/serve.ts'
 import { openDatabase } from '../../relay/src/db/db.ts'
@@ -26,7 +29,6 @@ export interface UpOpts {
   out: (s: string) => void
 }
 
-const SECRET = { mode: 0o600 }
 const dbPath = (dataDir: string): string => join(dataDir, 'mesh.sqlite')
 const listenPath = (dataDir: string): string => join(dataDir, 'relay.json')
 const hostCodePath = (dataDir: string): string => join(dataDir, 'host.paircode')
@@ -54,15 +56,15 @@ async function askTeam(o: UpOpts): Promise<{ team: string; handle: string }> {
   return { team, handle }
 }
 
-function createTeam(o: UpOpts, { team, handle }: { team: string; handle: string }): void {
+function createTeam(o: UpOpts, relayUrl: string, { team, handle }: { team: string; handle: string }): void {
   mkdirSync(o.dataDir, { recursive: true, mode: 0o700 })
   const db = openDatabase(dbPath(o.dataDir))
   try {
     const r = initTeam(db, { team_id: `team_${ulid()}`, team_name: team, admin_handle: handle, admin_display_name: handle })
     // Written before anything can fail: these secrets exist nowhere else, and the next run resumes from them.
-    mkdirSync(meshDir(o.home), { recursive: true, mode: 0o700 })
-    writeFileSync(join(meshDir(o.home), 'admin-token'), r.admin_token, SECRET)
-    writeFileSync(hostCodePath(o.dataDir), r.human_pair_code, SECRET)
+    const backup = saveAdminToken({ home: o.home, token: r.admin_token, relayUrl })
+    writePrivate(hostCodePath(o.dataDir), r.human_pair_code)
+    if (backup) o.out(`This machine managed another relay. Its admin token is now in ${backup}\n`)
   } finally {
     db.close()
   }
@@ -85,20 +87,29 @@ async function listening(o: UpOpts, at: Listen): Promise<ReturnType<typeof start
   return server
 }
 
+function stop(server: ReturnType<typeof startServer>): Promise<void> {
+  return new Promise(resolve => {
+    server.close(() => resolve())
+    // Open message streams would otherwise keep close() waiting forever.
+    if ('closeAllConnections' in server) server.closeAllConnections()
+  })
+}
+
 async function pairHost(o: UpOpts, at: Listen): Promise<void> {
   // Talk to the relay directly: the public URL may be a proxy that isn't running yet.
   const local = `http://${at.host === '0.0.0.0' ? '127.0.0.1' : at.host === '::' ? '[::1]' : at.host}:${at.port}`
   const viaLocal = ((url: URL, init: RequestInit) => fetch(new URL(url.pathname, local), init)) as typeof fetch
+  const pair = (pairCode: string) =>
+    runPair({ relayUrl: at.url, pairCode, deviceLabel: 'relay host', home: o.home, fetch: viaLocal, out: () => {} })
   try {
-    await runPair({
-      relayUrl: at.url, pairCode: readFileSync(hostCodePath(o.dataDir), 'utf8'),
-      deviceLabel: 'relay host', home: o.home, fetch: viaLocal, out: () => {},
-    })
+    await pair(readFileSync(hostCodePath(o.dataDir), 'utf8'))
   } catch (err) {
-    if (String(err).includes('code_expired')) {
-      throw new Error(`Setup was interrupted more than a day ago. Delete ${o.dataDir} and run mesh up again.`)
-    }
-    throw err
+    if (!/code_(consumed|expired)/.test(String(err))) throw err
+    // An earlier run was interrupted after using the code, or long ago. Get a new one.
+    const via = { relayUrl: at.url, adminToken: readTokenFile(join(meshDir(o.home), 'admin-token')), fetch: viaLocal }
+    const me = (await listTokens(via)).find(t => t.current)
+    if (!me) throw err
+    await pair((await createUser({ ...via, handle: me.handle, displayName: me.handle, tier: 'human', force: true })).pair_code)
   }
   const r = await registerMcp({ agent: o.agent, run: o.run })
   if (!r.ok) o.out(`Couldn't register with Claude Code: ${r.reason}\nOnce that is fixed, run:\n  ${r.command}\n`)
@@ -106,33 +117,46 @@ async function pairHost(o: UpOpts, at: Listen): Promise<void> {
 }
 
 function followNewAddress(home: string, from: string | undefined, to: string): void {
+  if (from !== undefined && readAdminRelay(home) === from) saveAdminRelay(home, to)
   if (from === undefined || from === to || currentPairing(home)?.relayUrl !== from) return
   const path = join(meshDir(home), 'config.json')
   const cfg = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
-  writeFileSync(path, JSON.stringify({ ...cfg, relay_url: to }, null, 2))
+  writePrivate(path, JSON.stringify({ ...cfg, relay_url: to }, null, 2))
 }
 
 export async function runUp(o: UpOpts): Promise<{ url: string; close: () => Promise<void> }> {
   assertInstalled(o.agent)
+  assertTokenNotInRepo(join(meshDir(o.home), 'token'))
   let team = teamName(o.dataDir)
   if (team === undefined && !o.force) {
     const current = currentPairing(o.home)
-    if (current) throw new Error(`This machine is already paired as "${current.handle}" with ${current.relayUrl}. To replace that with a new relay: mesh up --force`)
-    if (existsSync(join(meshDir(o.home), 'admin-token'))) throw new Error('This machine already manages another relay. To replace its admin token: mesh up --force')
+    const reasons = [
+      ...(current ? [`is paired as "${current.handle}" with ${current.relayUrl}`] : []),
+      ...(existsSync(join(meshDir(o.home), 'admin-token')) ? ['manages another relay'] : []),
+    ]
+    if (reasons.length > 0) throw new Error(`This machine already ${reasons.join(' and ')}. To replace that with a new relay: mesh up --force`)
   }
 
   const at = await o.listen()
   if (team === undefined) {
     const answers = await askTeam(o)
-    createTeam(o, answers)
+    createTeam(o, at.url, answers)
     team = answers.team
   }
 
   setLogLevel('warn')
   const server = await listening(o, at)
-  followNewAddress(o.home, readListen(o.dataDir)?.url, at.url)
-  writeFileSync(listenPath(o.dataDir), JSON.stringify(at, null, 2))
-  if (existsSync(hostCodePath(o.dataDir))) await pairHost(o, at)
+  try {
+    followNewAddress(o.home, readListen(o.dataDir)?.url, at.url)
+    writePrivate(listenPath(o.dataDir), JSON.stringify(at, null, 2))
+    if (existsSync(hostCodePath(o.dataDir))) {
+      saveAdminRelay(o.home, at.url) // the first run may have failed at another address
+      await pairHost(o, at)
+    }
+  } catch (err) {
+    await stop(server)
+    throw err
+  }
 
   const me = currentPairing(o.home)
   o.out(`Relay running at ${at.url} (team "${team}")`)
@@ -141,12 +165,5 @@ export async function runUp(o: UpOpts): Promise<{ url: string; close: () => Prom
   o.out('Start Claude Code:                       mesh claude')
   o.out('\nKeep this window open. Ctrl-C stops the relay.')
 
-  return {
-    url: at.url,
-    close: () => new Promise(resolve => {
-      server.close(() => resolve())
-      // Open message streams would otherwise keep close() waiting forever.
-      if ('closeAllConnections' in server) server.closeAllConnections()
-    }),
-  }
+  return { url: at.url, close: () => stop(server) }
 }

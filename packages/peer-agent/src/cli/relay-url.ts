@@ -1,11 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-
-function argValue(args: string[], flag: string): string | undefined {
-  const i = args.indexOf(flag)
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined
-}
+import { argValue } from './args.ts'
 
 function readConfigRelayUrl(): string | undefined {
   const p = join(homedir(), '.claude-mesh', 'config.json')

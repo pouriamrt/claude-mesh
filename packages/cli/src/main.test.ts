@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from './main.ts'
@@ -36,6 +36,33 @@ describe('main', () => {
   it.each(['invite', 'join', 'pair'])('%s without its argument prints usage', async name => {
     expect(await main([name])).toBe(1)
     expect(printed).toContain(`usage: mesh ${name}`)
+  })
+  it.each([
+    [['up', '--hots', '127.0.0.1'], '--hots'],
+    [['up', '--team', '--handle', 'al'], '--team'],
+    [['up', '127.0.0.1'], 'usage: mesh up'],
+    [['invite', 'bob', 'carol'], 'usage: mesh invite'],
+    [['join', 'x', '--froce'], '--froce'],
+  ])('refuses %j instead of guessing', async (args, message) => {
+    const home = useHome()
+    expect(await main(args)).toBe(1)
+    expect(printed).toContain(message)
+    expect(existsSync(join(home, '.claude-mesh'))).toBe(false)
+    rmSync(home, { recursive: true })
+  })
+  it('reads --option=value', async () => {
+    const home = useHome()
+    expect(await main(['up', '--team=t', '--handle=a', '--host=127.0.0.1', '--port=abc'])).toBe(1)
+    expect(printed).toContain('--port must be')
+    rmSync(home, { recursive: true })
+  })
+  it.each([['invite', 'carl', '--help'], ['send', 'carl', '-h'], ['admin', 'disable-user', 'carl', '--help']])('%s %s %s only shows help', async (...args) => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    expect(await main(args)).toBe(0)
+    expect(printed).toContain(`usage: mesh ${args[0]}`)
+    expect(fetch).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
   it('rejects a bad port before creating anything', async () => {
     const home = useHome()

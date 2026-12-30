@@ -9,14 +9,15 @@ function fakeSpawn(finish: (child: EventEmitter) => void) {
     return child
   })
 }
-const FLAG = ['--dangerously-load-development-channels', 'server:claude-mesh-peers']
+// One argument: written as two, the flag takes a prompt after it as another channel.
+const FLAG = '--dangerously-load-development-channels=server:claude-mesh-peers'
 
 describe('launchClaude', () => {
   it('adds the channels flag, passes arguments through and says so', async () => {
     const spawn = fakeSpawn(c => c.emit('close', 0))
     const lines: string[] = []
-    expect(await launchClaude({ args: ['--resume', 'fix the  bug'], spawn: spawn as any, out: s => lines.push(s) })).toBe(0)
-    expect(spawn).toHaveBeenCalledWith('claude', [...FLAG, '--resume', 'fix the  bug'], { stdio: 'inherit' })
+    expect(await launchClaude({ args: ['fix the  bug', '--resume'], spawn: spawn as any, out: s => lines.push(s) })).toBe(0)
+    expect(spawn).toHaveBeenCalledWith('claude', [FLAG, 'fix the  bug', '--resume'], { stdio: 'inherit' })
     expect(lines).toEqual(["Starting Claude Code with --dangerously-load-development-channels so teammates' messages can arrive."])
   })
   it('returns the exit code', async () => {

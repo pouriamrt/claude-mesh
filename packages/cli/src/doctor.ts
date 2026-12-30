@@ -55,7 +55,7 @@ function checkPairing(home: string): { result: CheckResult; pairing?: { cfg: Mes
     return { result: { name, status: 'fail', detail: 'this machine is not paired, or its files are damaged', fix: "mesh join '<invite>'" } }
   }
   try { assertTokenNotInRepo(cfg.token_path) }
-  catch (err) { return { result: { name, status: 'fail', detail: (err as Error).message } } }
+  catch (err) { return { result: { name, status: 'fail', detail: (err as Error).message, fix: 'Keep your home folder out of git, or remove that repository\'s remote' } } }
   return { result: { name, status: 'ok', detail: `"${cfg.self_handle}" on ${cfg.relay_url}` }, pairing: { cfg, token } }
 }
 
@@ -76,7 +76,7 @@ async function checkRelay(cfg: MeshConfig, token: string, fetchImpl: typeof fetc
   if (res?.status === 401) {
     return [relay, {
       name: 'Token', status: 'fail', detail: 'the relay no longer accepts this machine',
-      fix: `Ask the host to run: mesh invite ${cfg.self_handle} --reset`,
+      fix: `On the host: mesh invite ${cfg.self_handle} --reset\nThen here:   mesh join '<invite>' --force`,
     }]
   }
   if (!res?.ok) return [relay, { name: 'Token', status: 'fail', detail: `the relay answered ${res?.status ?? 'nothing'}`, fix: 'Check the relay\'s output on the host' }]

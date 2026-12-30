@@ -1,4 +1,14 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+/** Replaces the file in one step, so it is never half-written and never inherits looser permissions. */
+export function writePrivate(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  const tmp = `${path}.tmp`
+  rmSync(tmp, { force: true })
+  writeFileSync(tmp, content, { mode: 0o600 })
+  renameSync(tmp, path)
+}
 
 /**
  * Read a bearer-token file tolerantly.

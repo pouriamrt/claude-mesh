@@ -1,13 +1,16 @@
+import { join } from 'node:path'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
+import { assertTokenNotInRepo } from '../../peer-agent/src/config.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { parseInvite } from './invite.ts'
-import { currentPairing } from './pairing.ts'
+import { currentPairing, meshDir } from './pairing.ts'
 import { registerMcp } from './register.ts'
 
 const ASK = 'Ask the host for a new invite.'
 const PAIR_ERRORS: Record<string, string> = {
   code_consumed: `This invite was already used. ${ASK}`,
   code_expired: `This invite has expired. ${ASK}`,
+  rate_limited: 'Too many attempts. Wait a minute and try again.',
   invalid_code: `This invite is not valid on that relay. ${ASK}`,
 }
 
@@ -33,6 +36,9 @@ export async function runJoin(o: JoinOpts): Promise<boolean> {
   if (current && !o.force) {
     throw new Error(`Already paired as "${current.handle}" with ${current.relayUrl}. Use --force to replace it.`)
   }
+
+  // The agent refuses to run from there, so find out before the invite is used up.
+  assertTokenNotInRepo(join(meshDir(o.home), 'token'))
 
   try {
     await runPair({

@@ -80,6 +80,40 @@ describe('runUp', () => {
     expect(await adminWorks(url)).toBe(200)
   })
 
+  it.each(['registering', 'saving the token'])('finishes setup when the first run stopped while %s', async when => {
+    const port = await freePort()
+    const stop: Run = async () => { throw new Error('stopped') }
+    await expect(up({ run: stop }, port)).rejects.toThrow('stopped')
+    await expect(fetch(`http://127.0.0.1:${port}/health`)).rejects.toThrow() // not left running
+    if (when === 'saving the token') rmSync(join(home, '.claude-mesh', 'config.json'))
+    vi.mocked(run).mockClear()
+    const { url } = await up({ team: undefined, handle: undefined }, port)
+    expect(currentPairing(home)).toEqual({ handle: 'alice', relayUrl: url })
+    expect(run).toHaveBeenCalledWith('claude', expect.arrayContaining(['mcp', 'add']))
+    expect(await adminWorks(url)).toBe(200)
+    expect(existsSync(join(dataDir(), 'host.paircode'))).toBe(false)
+  })
+
+  it('remembers which relay the admin token is for, also after a move', async () => {
+    const relayOf = () => readFileSync(join(home, '.claude-mesh', 'admin-relay'), 'utf8')
+    const first = await up()
+    expect(relayOf()).toBe(first.url)
+    await first.close()
+    const second = await up()
+    expect(relayOf()).toBe(second.url)
+    await second.close()
+    writeFileSync(join(home, '.claude-mesh', 'admin-relay'), 'https://another.example')
+    await up()
+    expect(relayOf()).toBe('https://another.example')
+  })
+
+  it('creates nothing when the agent would refuse to start', async () => {
+    mkdirSync(join(home, '.git'))
+    writeFileSync(join(home, '.git', 'config'), '[remote "origin"]\n\turl = git@example.com:me/dotfiles.git\n')
+    await expect(up()).rejects.toThrow('git worktree')
+    expect(existsSync(dataDir())).toBe(false)
+  })
+
   it('asks again for an invalid handle and states the rule', async () => {
     const answers = ['Alice Smith', 'alice']
     const prompt = vi.fn(async () => answers.shift()!)
@@ -93,10 +127,12 @@ describe('runUp', () => {
     const dir = join(home, '.claude-mesh')
     mkdirSync(dir)
     writeFileSync(join(dir, 'admin-token'), 'other')
-    await expect(up()).rejects.toThrow(/--force/)
+    await expect(up()).rejects.toThrow(/manages another relay.*--force/s)
     expect(adminToken()).toBe('other')
     expect(existsSync(join(dataDir(), 'mesh.sqlite'))).toBe(false)
     const { url } = await up({ force: true })
+    expect(readFileSync(join(dir, 'admin-token.old'), 'utf8')).toBe('other')
+    expect(lines.join('\n')).toContain('admin-token.old')
     expect(await adminWorks(url)).toBe(200)
   })
 

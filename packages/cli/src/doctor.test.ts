@@ -82,7 +82,7 @@ describe('doctor', () => {
   it('home folder is a git repo with a remote', async () => {
     mkdirSync(join(home, '.git'))
     writeFileSync(join(home, '.git', 'config'), '[remote "origin"]\n\turl = git@example.com:me/dotfiles.git\n')
-    expect(await check('Pairing')).toMatchObject({ status: 'fail', detail: expect.stringContaining('git worktree') })
+    expect(await check('Pairing')).toMatchObject({ status: 'fail', detail: expect.stringContaining('git worktree'), fix: expect.stringContaining('remote') })
   })
 
   it('relay unreachable', async () => {
@@ -94,7 +94,7 @@ describe('doctor', () => {
   })
   it('token rejected', async () => {
     expect(await check('Token', { fetch: relay({ peers: 401 }) }))
-      .toMatchObject({ status: 'fail', fix: expect.stringContaining('mesh invite bob --reset') })
+      .toMatchObject({ status: 'fail', fix: expect.stringMatching(/mesh invite bob --reset.*mesh join '<invite>' --force/s) })
   })
 
   it('not registered', async () => {

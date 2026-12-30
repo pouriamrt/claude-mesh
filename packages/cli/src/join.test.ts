@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startTestRelay, type TestRelay } from '../test/relay.ts'
@@ -73,6 +73,15 @@ describe('runJoin', () => {
       expect(await doJoin(invite)).toBe(true)
     })
 
+  it('keeps the invite usable when the agent would refuse to start', async () => {
+    const invite = await invited('bob')
+    mkdirSync(join(home, '.git'))
+    writeFileSync(join(home, '.git', 'config'), '[remote "origin"]\n\turl = git@example.com:me/dotfiles.git\n')
+    await expect(doJoin(invite)).rejects.toThrow('git worktree')
+    rmSync(join(home, '.git'), { recursive: true })
+    expect(await doJoin(invite)).toBe(true)
+  })
+
   it('names the relay it cannot reach', async () => {
     await expect(doJoin('http://127.0.0.1:1/join#MESH-AAAA-BBBB-CCCC')).rejects.toThrow("Can't reach the relay at http://127.0.0.1:1")
   })
@@ -85,6 +94,11 @@ describe('runJoin', () => {
     relay.db.prepare("UPDATE pair_code SET expires_at='2020-01-01T00:00:00Z' WHERE consumed_at IS NULL").run()
     await expect(doJoin(expired, { force: true })).rejects.toThrow(/expired.*new invite/s)
     await expect(doJoin(`${relay.url}/join#MESH-AAAA-BBBB-CCCC`, { force: true })).rejects.toThrow(/not valid.*new invite/s)
+  })
+
+  it('explains the limit on attempts', async () => {
+    const limited = (async () => new Response('{"error":"rate_limited"}', { status: 429 })) as any
+    await expect(doJoin(`${relay.url}/join#MESH-AAAA-BBBB-CCCC`, { fetch: limited })).rejects.toThrow(/Wait a minute/)
   })
 
   it('leaves a malformed ~/.claude.json untouched and prints the manual command', async () => {

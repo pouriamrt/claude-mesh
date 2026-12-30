@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { argValue } from './args.ts'
+import { relayText } from './relay-answer.ts'
 import { resolveRelayUrl } from './relay-url.ts'
 import { readTokenFile } from './token-file.ts'
 
@@ -14,11 +16,6 @@ export interface RespondOpts {
 
 interface RespondResponse { ok: boolean; verdict_id: string }
 
-function argValue(args: string[], flag: string): string | undefined {
-  const i = args.indexOf(flag)
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined
-}
-
 export async function callRespond(opts: RespondOpts): Promise<RespondResponse> {
   const fetchImpl = opts.fetch ?? globalThis.fetch
   const body: Record<string, string> = {
@@ -31,7 +28,7 @@ export async function callRespond(opts: RespondOpts): Promise<RespondResponse> {
     headers: { authorization: `Bearer ${opts.token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body)
   })
-  const text = await res.text()
+  const text = await relayText(res)
   if (res.status !== 200) throw new Error(`respond failed: ${res.status} ${text}`)
   return JSON.parse(text) as RespondResponse
 }

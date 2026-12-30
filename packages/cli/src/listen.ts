@@ -6,7 +6,7 @@ export interface Listen { host: string; port: number; url: string }
 
 const DEFAULT_PORT = 8443
 const LOOPBACK = '127.0.0.1'
-const EVERY_INTERFACE = ['0.0.0.0', '::']
+const EVERY_INTERFACE = ['0.0.0.0', '::', '::ffff:0:0']
 
 export interface ChooseOpts {
   host?: string | undefined
@@ -22,7 +22,7 @@ export async function chooseListen(o: ChooseOpts): Promise<Listen> {
   const port = o.port ?? o.saved?.port ?? DEFAULT_PORT
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--port must be a number from 1 to 65535.')
   const givenUrl = o.url === undefined ? undefined : checkUrl(o.url)
-  const host = o.host ?? o.saved?.host ?? await o.tailscaleIp() ?? await askHost(o)
+  const host = checkHost(o.host ?? o.saved?.host ?? await o.tailscaleIp() ?? await askHost(o))
 
   const savedCustomUrl = o.saved && o.saved.url !== plainUrl(o.saved.host, o.saved.port) ? o.saved.url : undefined
   const url = givenUrl ?? savedCustomUrl
@@ -33,6 +33,15 @@ export async function chooseListen(o: ChooseOpts): Promise<Listen> {
 }
 
 const plainUrl = (host: string, port: number): string => `http://${host.includes(':') ? `[${host}]` : host}:${port}`
+
+/** Returns the canonical form, since "0" and "::0" also mean every interface, and Node takes "" to mean that too. */
+function checkHost(s: string): string {
+  const url = `http://${s.includes(':') ? `[${s}]` : s}`
+  if (!/^[\w.:-]+$/.test(s) || !URL.canParse(url)) {
+    throw new Error(`--host must be one of this machine's addresses, such as 192.168.1.20. Got "${s}".`)
+  }
+  return new URL(url).hostname.replace(/^\[(.*)\]$/, '$1')
+}
 
 function checkUrl(s: string): string {
   const url = URL.canParse(s) ? new URL(s) : null
@@ -50,7 +59,7 @@ async function askHost(o: ChooseOpts): Promise<string> {
     `${LOOPBACK}  this machine only, to try it out`,
     ...lan.map(ip => isTailscale(ip)
       ? `${ip}  your tailnet (this looks like Tailscale)`
-      : `${ip}  anyone on this network (traffic is not encrypted; Tailscale is safer)`),
+      : `${ip}  anyone on this network (not encrypted, access tokens included; Tailscale is safer)`),
   ]
   return [LOOPBACK, ...lan][await o.ask('Who should be able to reach the relay?', choices)] ?? LOOPBACK
 }

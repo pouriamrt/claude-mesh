@@ -1,6 +1,5 @@
 import { HANDLE_REGEX } from '@claude-mesh/shared'
-import { AdminError, createUser } from '../../peer-agent/src/cli/admin.ts'
-import { currentPairing } from './pairing.ts'
+import { AdminError, createUser, listTokens } from '../../peer-agent/src/cli/admin.ts'
 
 const CODE = /^MESH(-[0-9A-Z]{4}){3}$/
 export const HANDLE_RULE =
@@ -17,7 +16,8 @@ export function parseInvite(s: string): { relayUrl: string; code: string } {
   try { url = new URL(s.trim().replace(/^(['"])(.*)\1$/, '$2')) }
   catch { throw bad }
   const code = url.hash.slice(1)
-  if (!/^https?:$/.test(url.protocol) || !CODE.test(code)) throw bad
+  // The address is printed inside commands that people paste.
+  if (!/^https?:$/.test(url.protocol) || !/^[\w.:[\]-]+$/.test(url.hostname) || !CODE.test(code)) throw bad
   return { relayUrl: url.origin, code }
 }
 
@@ -29,7 +29,6 @@ export interface InviteOpts {
   handle: string
   reset: boolean
   yes: boolean
-  home: string
   relayUrl: string
   adminToken: string
   fetch?: typeof globalThis.fetch
@@ -39,9 +38,12 @@ export interface InviteOpts {
 
 export async function runInvite(o: InviteOpts): Promise<void> {
   if (!HANDLE_REGEX.test(o.handle)) throw new Error(`"${o.handle}" can't be used as a handle. ${HANDLE_RULE}`)
+  const via = { relayUrl: o.relayUrl, adminToken: o.adminToken, ...(o.fetch ? { fetch: o.fetch } : {}) }
   if (o.reset) {
-    if (currentPairing(o.home)?.handle === o.handle) {
-      throw new Error(`Resetting "${o.handle}" would revoke the admin token this machine uses, and nobody could manage the relay.`)
+    const tokens = await listTokens(via)
+    const holdsAdmin = tokens.some(t => t.handle === o.handle && t.tier === 'admin' && t.revoked_at === null)
+    if (holdsAdmin && !tokens.some(t => t.current)) {
+      throw new Error(`On this version of the relay, resetting "${o.handle}" would revoke the admin token, and nobody could manage the relay. Update the relay first.`)
     }
     if (!o.yes && !(await o.confirm(`This disconnects every device "${o.handle}" has paired. Continue?`))) {
       throw new Error('Cancelled. Nothing changed.')
@@ -49,8 +51,7 @@ export async function runInvite(o: InviteOpts): Promise<void> {
   }
 
   const user = await createUser({
-    relayUrl: o.relayUrl, adminToken: o.adminToken, handle: o.handle, displayName: o.handle,
-    tier: 'human', force: o.reset, ...(o.fetch ? { fetch: o.fetch } : {}),
+    ...via, handle: o.handle, displayName: o.handle, tier: 'human', force: o.reset,
   }).catch((err: unknown) => {
     if (err instanceof AdminError && err.status === 409) {
       throw new Error(`"${o.handle}" already exists. For a new invite: mesh invite ${o.handle} --reset (disconnects their devices)`)
@@ -60,7 +61,7 @@ export async function runInvite(o: InviteOpts): Promise<void> {
 
   o.out(`Send this to ${o.handle} over a channel you trust:\n`)
   o.out(`  npm install -g claude-mesh`)
-  o.out(`  mesh join '${formatInvite(o.relayUrl, user.pair_code)}'\n`)
+  o.out(`  mesh join '${formatInvite(o.relayUrl, user.pair_code)}'${o.reset ? ' --force' : ''}\n`)
   o.out('Valid once, for 24 hours.')
   if (isLoopback(o.relayUrl)) {
     o.out('This invite only works on this machine. Restart the relay with mesh up --host <address> so others can reach it.')

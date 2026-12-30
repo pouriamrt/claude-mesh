@@ -2,12 +2,12 @@ import { existsSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join as joinPath } from 'node:path'
 import spawn from 'cross-spawn'
-import { readAdminToken, runAdmin } from '../../peer-agent/src/cli/admin.ts'
+import { readAdminToken, resolveAdminRelayUrl, runAdmin } from '../../peer-agent/src/cli/admin.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
 import { runRespond } from '../../peer-agent/src/cli/respond.ts'
 import { runSend } from '../../peer-agent/src/cli/send.ts'
-import { argValue } from './args.ts'
+import { parse } from './args.ts'
 import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
 import { runJoin } from './join.ts'
@@ -84,51 +84,55 @@ function environment(): DoctorOpts {
 }
 
 // The relay rejects labels over 64 characters.
-const deviceLabel = (args: string[]): string => (argValue(args, '--label') ?? hostname()).slice(0, 64) || 'device'
+const deviceLabel = (given?: string): string => (given ?? hostname()).slice(0, 64) || 'device'
+const relayArgs = (relay?: string): string[] => relay === undefined ? [] : ['--relay', relay]
 
 function usageError(name: string): Error {
   return new Error(`usage: ${COMMANDS[name]!.usage}`)
 }
 
 async function up(args: string[]): Promise<void> {
+  const { values: v } = parse(args, {
+    host: 'string', port: 'string', url: 'string', team: 'string', handle: 'string', force: 'boolean',
+  }, 0, COMMANDS.up!.usage)
   const dataDir = process.env.MESH_DATA ?? joinPath(meshDir(homedir()), 'relay')
-  const port = argValue(args, '--port')
   await runUp({
-    home: homedir(), dataDir, agent: agentPath(), run: runCommand, force: args.includes('--force'),
-    team: argValue(args, '--team'), handle: argValue(args, '--handle'), prompt: ask, out,
+    home: homedir(), dataDir, agent: agentPath(), run: runCommand, force: v.force ?? false,
+    team: v.team, handle: v.handle, prompt: ask, out,
     listen: () => chooseListen({
-      host: argValue(args, '--host'), port: port === undefined ? undefined : Number(port), url: argValue(args, '--url'),
+      host: v.host, port: v.port === undefined ? undefined : Number(v.port), url: v.url,
       saved: readListen(dataDir), tailscaleIp: () => tailscaleIp(runCommand), lanIps, ask: choose,
     }),
   })
 }
 
 async function invite(args: string[]): Promise<void> {
-  const handle = args[0]
-  if (!handle || handle.startsWith('-')) throw usageError('invite')
+  const { values: v, positionals: [handle] } = parse(args, { reset: 'boolean', yes: 'boolean', relay: 'string' }, 1, COMMANDS.invite!.usage)
+  if (!handle) throw usageError('invite')
   if (!existsSync(joinPath(meshDir(homedir()), 'admin-token'))) {
     throw new Error('Only the machine that hosts the relay can create invites. Hosting with Docker? See "mesh admin bootstrap" in the README.')
   }
   await runInvite({
-    handle, reset: args.includes('--reset'), yes: args.includes('--yes'), home: homedir(),
-    relayUrl: resolveRelayUrl(args), adminToken: readAdminToken(), confirm, out,
+    handle, reset: v.reset ?? false, yes: v.yes ?? false,
+    relayUrl: resolveAdminRelayUrl(relayArgs(v.relay)), adminToken: readAdminToken(), confirm, out,
   })
 }
 
 async function join(args: string[]): Promise<number> {
-  const invite = args[0]
-  if (!invite || invite.startsWith('-')) throw usageError('join')
-  const ok = await runJoin({ ...environment(), invite, force: args.includes('--force'), label: deviceLabel(args), out })
+  const { values: v, positionals: [invite] } = parse(args, { label: 'string', force: 'boolean' }, 1, COMMANDS.join!.usage)
+  if (!invite) throw usageError('join')
+  const ok = await runJoin({ ...environment(), invite, force: v.force ?? false, label: deviceLabel(v.label), out })
   return ok ? 0 : 1
 }
 
 async function pair(args: string[]): Promise<number> {
-  const pairCode = args.find(a => a.startsWith('MESH-')) ?? process.env.MESH_PAIR_CODE
+  const { values: v, positionals } = parse(args, { label: 'string', relay: 'string' }, 1, COMMANDS.pair!.usage)
+  const pairCode = positionals[0] ?? process.env.MESH_PAIR_CODE
   if (!pairCode) throw usageError('pair')
   await runPair({
-    relayUrl: resolveRelayUrl(args),
+    relayUrl: resolveRelayUrl(relayArgs(v.relay)),
     pairCode,
-    deviceLabel: deviceLabel(args),
+    deviceLabel: deviceLabel(v.label),
     home: homedir(),
   })
   const r = await registerMcp({ agent: agentPath(), run: runCommand })
@@ -159,7 +163,9 @@ export async function main(argv: string[]): Promise<number> {
     console.error(`Unknown command "${name}". See mesh --help.`)
     return 2
   }
-  if (isHelp(args[0]) && !command.ownsHelp) {
+  // After "--" it is content: mesh send bob -- --help
+  const options = args.includes('--') ? args.slice(0, args.indexOf('--')) : args
+  if (options.some(isHelp) && !command.ownsHelp) {
     out(`${command.summary}\n\nusage: ${command.usage}`)
     return 0
   }

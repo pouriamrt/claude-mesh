@@ -49,6 +49,16 @@ describe('chooseListen', () => {
     expect(await chooseListen(opts({ host: '0.0.0.0', url: 'https://mesh.example/' })))
       .toEqual({ host: '0.0.0.0', port: 8443, url: 'https://mesh.example' })
   })
+  it.each(['0', '::0', '0:0:0:0:0:0:0:0', '0x0', '::ffff:0.0.0.0'])('sees %s as every interface', async host => {
+    await expect(chooseListen(opts({ host }))).rejects.toThrow('--url')
+  })
+  it.each(['', ' ', 'a/b', 'me@host', 'host:80'])('rejects --host "%s"', async host => {
+    await expect(chooseListen(opts({ host }))).rejects.toThrow('--host')
+  })
+  it('accepts host names and IPv6', async () => {
+    expect((await chooseListen(opts({ host: 'localhost' }))).url).toBe('http://localhost:8443')
+    expect(await chooseListen(opts({ host: '::1' }))).toEqual({ host: '::1', port: 8443, url: 'http://[::1]:8443' })
+  })
   it.each(['mesh.example', 'ftp://mesh.example', 'https://mesh.example/relay', 'https://mesh.example/?a=1'])('rejects --url %s', async url => {
     await expect(chooseListen(opts({ url, host: '127.0.0.1' }))).rejects.toThrow('--url')
   })

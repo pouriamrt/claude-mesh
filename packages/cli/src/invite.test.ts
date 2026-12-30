@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { formatInvite, parseInvite, runInvite } from './invite.ts'
 import { currentPairing } from './pairing.ts'
+import { startTestRelay } from '../test/relay.ts'
 
 const CODE = 'MESH-AAAA-BBBB-CCCC'
 const RELAY = 'http://100.64.0.1:8443'
@@ -36,6 +37,7 @@ describe('invite format', () => {
     ['not http', `ftp://x/join#${CODE}`],
     ['bad code', `${RELAY}/join#MESH-12`],
     ['bare code', CODE],
+    ['a host that would break out of quotes', `http://a';id;'.evil.test/join#${CODE}`],
     ['empty', ''],
   ])('rejects %s', (_name, s) => {
     expect(() => parseInvite(s)).toThrow(/^That doesn't look like an invite/)
@@ -58,9 +60,12 @@ describe('runInvite', () => {
   const created = (status = 201) => new Response(JSON.stringify({
     handle: 'bob', display_name: 'bob', tier: 'human', pair_code: CODE, expires_at: '2027-01-01T00:00:00Z',
   }), { status })
+  const tokens = (rows: object[]) => new Response(JSON.stringify(rows))
+  const reset = (rows: object[] = []) =>
+    vi.fn(async (url: URL) => url.pathname.endsWith('/tokens') ? tokens(rows) : created(200)) as any
   function invite(over: Partial<Parameters<typeof runInvite>[0]> = {}) {
     return runInvite({
-      handle: 'bob', reset: false, yes: false, home, relayUrl: RELAY, adminToken: 'T'.repeat(43),
+      handle: 'bob', reset: false, yes: false, relayUrl: RELAY, adminToken: 'T'.repeat(43),
       fetch: vi.fn(async () => created()) as any, confirm: async () => true, out: s => printed.push(s), ...over,
     })
   }
@@ -79,22 +84,36 @@ describe('runInvite', () => {
       '"bob" already exists. For a new invite: mesh invite bob --reset (disconnects their devices)')
   })
   it('--reset asks first and stops on no', async () => {
-    const fetch = vi.fn(async () => created(200)) as any
+    const fetch = reset()
     await expect(invite({ reset: true, confirm: async () => false, fetch })).rejects.toThrow('Cancelled')
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetch.mock.calls.map((c: any) => c[0].pathname)).toEqual(['/v1/admin/tokens'])
   })
   it('--reset --yes skips the question and sends force', async () => {
-    const fetch = vi.fn(async () => created(200)) as any
+    const fetch = reset()
     const confirm = vi.fn(async () => false)
     await invite({ reset: true, yes: true, fetch, confirm })
     expect(confirm).not.toHaveBeenCalled()
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ handle: 'bob', force: true })
+    expect(printed.join('\n')).toContain(`mesh join '${INVITE}' --force`)
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ handle: 'bob', force: true })
   })
-  it('refuses to reset the handle that holds the admin token', async () => {
-    pairAs('alice')
-    const fetch = vi.fn() as any
-    await expect(invite({ handle: 'alice', reset: true, yes: true, fetch })).rejects.toThrow(/admin token/)
-    expect(fetch).not.toHaveBeenCalled()
+  it('refuses to reset the admin on a relay that would revoke the token in use', async () => {
+    const fetch = reset([{ handle: 'alice', tier: 'admin', revoked_at: null }]) // before 0.2.0: no `current`
+    await expect(invite({ handle: 'alice', reset: true, yes: true, fetch })).rejects.toThrow(/Update the relay/)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await invite({ handle: 'bob', reset: true, yes: true, fetch })
+  })
+  it('a host that lost its pairing can reset itself and still manage the relay', async () => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true) // relay access log
+    const relay = await startTestRelay()
+    try {
+      const o = { relayUrl: relay.url, adminToken: relay.adminToken, fetch: globalThis.fetch, yes: true }
+      await invite({ ...o, handle: 'alice', reset: true })
+      await invite({ ...o, handle: 'bob' })
+      expect(printed.join('\n').match(/#MESH-/g)).toHaveLength(2)
+    } finally {
+      await relay.close()
+      vi.restoreAllMocks()
+    }
   })
   it('rejects an invalid handle before any request', async () => {
     const fetch = vi.fn() as any

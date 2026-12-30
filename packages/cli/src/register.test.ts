@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { addArgs, addCommandText, readRegistration, registerMcp, runCommand, SERVER_NAME, type Run } from './register.ts'
+import { addArgs, addCommandText, findCommand, readRegistration, registerMcp, runCommand, SERVER_NAME, type Run } from './register.ts'
 
 const AGENT = '/opt/mesh/dist/agent.js'
 
@@ -47,6 +47,20 @@ describe('registerMcp', () => {
 
   it('quotes paths with spaces in the manual command', () => {
     expect(addCommandText('/Users/A B/agent.js')).toMatch(/['"]\/Users\/A B\/agent\.js['"]$/)
+  })
+})
+
+describe('findCommand', () => {
+  const files = ['C:\\repo\\claude.cmd', 'C:\\npm\\claude.cmd', 'D:\\bin\\claude.exe']
+  const find = (Path: string) => findCommand('claude', { Path }, 'win32', p => files.includes(p))
+  it('never looks in the current folder on Windows', () => {
+    expect(find('.;;repo;"C:\\npm";D:\\bin')).toBe('C:\\npm\\claude.cmd')
+    expect(find('D:\\bin;C:\\npm')).toBe('D:\\bin\\claude.exe')
+    expect(find('.;C:\\other')).toBeNull()
+  })
+  it('leaves full paths, and other systems, alone', () => {
+    expect(findCommand('C:\\node\\node.exe', {}, 'win32', () => false)).toBe('C:\\node\\node.exe')
+    expect(findCommand('claude', {}, 'linux', () => false)).toBe('claude')
   })
 })
 

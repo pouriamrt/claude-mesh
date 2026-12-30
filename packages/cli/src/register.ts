@@ -1,6 +1,6 @@
 import spawn from 'cross-spawn'
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const SERVER_NAME = 'claude-mesh-peers'
@@ -8,8 +8,24 @@ export const SERVER_NAME = 'claude-mesh-peers'
 /** `code` is null when the command isn't installed. */
 export type Run = (cmd: string, args: string[]) => Promise<{ code: number | null; output: string }>
 
+/**
+ * Windows also looks in the current folder, before PATH, and that may be a cloned repository with its own
+ * claude.cmd. So there, find the full path ourselves; null when it isn't installed.
+ */
+export function findCommand(
+  cmd: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, isFile: (path: string) => boolean = existsSync,
+): string | null {
+  if (platform !== 'win32' || win32.isAbsolute(cmd)) return cmd
+  const path = Object.entries(env).find(([name]) => name.toUpperCase() === 'PATH')?.[1] ?? ''
+  const folders = path.split(';').map(f => f.replace(/^"(.*)"$/, '$1')).filter(f => win32.isAbsolute(f))
+  const candidates = folders.flatMap(f => ['.com', '.exe', '.bat', '.cmd'].map(ext => win32.join(f, cmd + ext)))
+  return candidates.find(isFile) ?? null
+}
+
 export const runCommand: Run = (cmd, args) => new Promise((resolve, reject) => {
-  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+  const found = findCommand(cmd)
+  if (found === null) return resolve({ code: null, output: '' })
+  const child = spawn(found, args, { stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout?.on('data', d => { output += String(d) })
   child.stderr?.on('data', d => { output += String(d) })
