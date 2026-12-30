@@ -9,6 +9,7 @@ import { authRoute } from './routes/auth.ts'
 import { adminRoute } from './routes/admin.ts'
 import { metricsRoute } from './routes/metrics.ts'
 import { permissionRoute } from './routes/permission.ts'
+import { webRoute } from './routes/web.ts'
 import { accessLog } from './middleware/access-log.ts'
 
 // Well above the largest valid message: 64 KB of content plus metadata.
@@ -27,5 +28,6 @@ export function buildApp(deps: Deps) {
   app.route('/v1/auth', authRoute(deps))
   app.route('/v1/admin', adminRoute(deps))
   app.route('/v1/permission', permissionRoute(deps))
+  app.route('/v1/web', webRoute(deps))
   return app
 }

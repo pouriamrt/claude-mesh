@@ -46,6 +46,14 @@ CREATE TABLE IF NOT EXISTS pair_code (
   created_at TEXT NOT NULL
 );
 
+-- Dashboard sign-ins. Each acts as the token it came from and ends with it.
+CREATE TABLE IF NOT EXISTS web_session (
+  secret_hash BLOB PRIMARY KEY,
+  token_id TEXT NOT NULL REFERENCES token(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('login', 'session')),
+  expires_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS message (
   id TEXT PRIMARY KEY,
   v INTEGER NOT NULL,

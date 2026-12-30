@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { ulid } from 'ulid'
 import { generateRawToken, hashToken } from '../auth/hash.ts'
 import { parsePairCode } from '../auth/pair-code.ts'
-import { rateLimit } from '../middleware/rate-limit.ts'
+import { clientIp, rateLimit } from '../middleware/rate-limit.ts'
 import { logJson } from '../logger.ts'
 import { bearerAuth, isTokenActive, type AuthContext } from '../auth/middleware.ts'
 import type { Deps } from '../deps.ts'
@@ -12,10 +12,6 @@ const PairBody = z.object({
   pair_code: z.string().min(1).max(64),
   device_label: z.string().min(1).max(64),
 })
-
-// Absent under app.request(). Behind a proxy everyone shares its address, hence a limit a whole team fits in.
-const clientIp = (c: Context): string =>
-  (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown'
 
 interface PairRow {
   human_id: string

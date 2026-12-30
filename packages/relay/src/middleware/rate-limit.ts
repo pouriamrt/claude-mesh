@@ -11,6 +11,10 @@ interface Bucket { count: number; resetAt: number }
 
 const PRUNE_AT = 1000
 
+/** Absent under app.request(). Behind a proxy everyone shares its address, so allow for a whole team. */
+export const clientIp = (c: Context): string =>
+  (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown'
+
 export function rateLimit(opts: RateLimitOpts): MiddlewareHandler {
   const buckets = opts.buckets ?? new Map<string, Bucket>()
   return async (c, next) => {
