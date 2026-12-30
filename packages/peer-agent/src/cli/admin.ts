@@ -9,7 +9,7 @@ function argValue(args: string[], flag: string): string | undefined {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined
 }
 
-function readAdminToken(): string {
+export function readAdminToken(): string {
   const p = join(homedir(), '.claude-mesh', 'admin-token')
   if (!existsSync(p)) throw new Error(`admin token not found at ${p}. Run "mesh admin bootstrap --token-file <path>" first.`)
   return readTokenFile(p)
@@ -26,7 +26,7 @@ export interface AddUserOpts {
   out?: (s: string) => void
 }
 
-interface AddUserResponse {
+export interface AddUserResponse {
   handle: string
   display_name: string
   tier: 'human' | 'admin'
@@ -35,9 +35,12 @@ interface AddUserResponse {
   reset?: boolean
 }
 
-export async function runAdminAddUser(opts: AddUserOpts): Promise<void> {
+export class AdminError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
+export async function createUser(opts: Omit<AddUserOpts, 'out'>): Promise<AddUserResponse> {
   const fetchImpl = opts.fetch ?? globalThis.fetch
-  const out = opts.out ?? ((s: string) => process.stdout.write(s + '\n'))
   const res = await fetchImpl(new URL('/v1/admin/users', opts.relayUrl), {
     method: 'POST',
     headers: { authorization: `Bearer ${opts.adminToken}`, 'content-type': 'application/json' },
@@ -47,8 +50,13 @@ export async function runAdminAddUser(opts: AddUserOpts): Promise<void> {
     })
   })
   const text = await res.text()
-  if (res.status !== 201 && res.status !== 200) throw new Error(`add-user failed: ${res.status} ${text}`)
-  const r = JSON.parse(text) as AddUserResponse
+  if (res.status !== 201 && res.status !== 200) throw new AdminError(`add-user failed: ${res.status} ${text}`, res.status)
+  return JSON.parse(text) as AddUserResponse
+}
+
+export async function runAdminAddUser(opts: AddUserOpts): Promise<void> {
+  const out = opts.out ?? ((s: string) => process.stdout.write(s + '\n'))
+  const r = await createUser(opts)
   const verb = r.reset ? 'Reset' : 'Created'
   out(`OK ${verb} "${r.handle}" (${r.tier})`)
   if (r.reset) out(`  Old tokens revoked, unconsumed paircodes invalidated.`)

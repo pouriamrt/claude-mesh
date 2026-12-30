@@ -1,10 +1,12 @@
 import { homedir, hostname } from 'node:os'
-import { runAdmin } from '../../peer-agent/src/cli/admin.ts'
+import { readAdminToken, runAdmin } from '../../peer-agent/src/cli/admin.ts'
 import { runPair } from '../../peer-agent/src/cli/pair.ts'
 import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
 import { runRespond } from '../../peer-agent/src/cli/respond.ts'
 import { runSend } from '../../peer-agent/src/cli/send.ts'
 import { argValue } from './args.ts'
+import { runInvite } from './invite.ts'
+import { confirm } from './prompt.ts'
 import { agentPath, registerMcp, runCommand } from './register.ts'
 
 interface Command {
@@ -17,6 +19,11 @@ interface Command {
 const out = (s: string): void => console.log(s)
 
 const COMMANDS: Record<string, Command> = {
+  invite: {
+    usage: 'mesh invite <handle> [--reset [--yes]] [--relay <url>]',
+    summary: 'Create an invite for a teammate (host only)',
+    run: invite,
+  },
   send: {
     usage: 'mesh send <to> <content> [--relay <url>]',
     summary: 'Send a message to a teammate, or to @team',
@@ -39,9 +46,22 @@ const COMMANDS: Record<string, Command> = {
   },
 }
 
+function usageError(name: string): Error {
+  return new Error(`usage: ${COMMANDS[name]!.usage}`)
+}
+
+async function invite(args: string[]): Promise<void> {
+  const handle = args[0]
+  if (!handle || handle.startsWith('-')) throw usageError('invite')
+  await runInvite({
+    handle, reset: args.includes('--reset'), yes: args.includes('--yes'), home: homedir(),
+    relayUrl: resolveRelayUrl(args), adminToken: readAdminToken(), confirm, out,
+  })
+}
+
 async function pair(args: string[]): Promise<number> {
   const pairCode = args.find(a => a.startsWith('MESH-')) ?? process.env.MESH_PAIR_CODE
-  if (!pairCode) throw new Error(`usage: ${COMMANDS.pair!.usage}`)
+  if (!pairCode) throw usageError('pair')
   await runPair({
     relayUrl: resolveRelayUrl(args),
     pairCode,
