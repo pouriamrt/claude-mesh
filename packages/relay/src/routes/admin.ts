@@ -44,8 +44,8 @@ export function adminRoute(deps: Deps) {
       "SELECT id FROM human WHERE team_id=? AND handle=?"
     ).get(team, handle) as { id: string } | undefined
 
-    // The new admin device would outlive the browser session that made it.
-    if (tier === 'admin' && c.get('token').session) return c.json({ error: 'device_token_required' }, 403)
+    // An admin device, or one of your own, would outlive the browser session that made it.
+    if (c.get('token').session && (tier === 'admin' || handle === c.get('human').handle)) return c.json({ error: 'device_token_required' }, 403)
     if (existing && !force) return c.json({ error: 'handle_taken' }, 409)
 
     const code = generatePairCode()
@@ -58,10 +58,12 @@ export function adminRoute(deps: Deps) {
         // Reset path: reuse the row, revoke old tokens, invalidate pending
         // paircodes, clear any disabled tombstone, refresh display_name.
         // The token making this request survives: it may be the only admin token.
-        // created_at limits what they can read back, so an admin who resets someone
-        // and takes their place doesn't get that person's old messages.
-        deps.db.prepare(
-          "UPDATE human SET display_name=?, disabled_at=NULL, created_at=? WHERE id=?"
+        // They can't read messages from before created_at, so an admin who resets someone and
+        // takes their place doesn't get that person's mail. Someone who never joined keeps theirs.
+        deps.db.prepare(`
+          UPDATE human SET display_name=?, disabled_at=NULL,
+            created_at=CASE WHEN EXISTS (SELECT 1 FROM token WHERE human_id=human.id) THEN ? ELSE created_at END
+          WHERE id=?`
         ).run(display_name, now, existing.id)
         deps.db.prepare(
           "UPDATE token SET revoked_at=? WHERE human_id=? AND revoked_at IS NULL AND id<>?"
@@ -169,6 +171,8 @@ export function adminRoute(deps: Deps) {
       WHERE id=? AND revoked_at IS NULL AND human_id IN (SELECT id FROM human WHERE team_id=?)
     `).run(now, id, team)
     if (info.changes === 0) return c.json({ error: 'not_found' }, 404)
+    // Whoever had the device may have made a code for another one.
+    deps.db.prepare('DELETE FROM pair_code WHERE consumed_at IS NULL AND human_id=(SELECT human_id FROM token WHERE id=?)').run(id)
     deps.db.prepare(
       "INSERT INTO audit_log(team_id,at,actor_human_id,event,detail_json) VALUES (?,?,?,?,?)"
     ).run(team, now, c.get('human').id, 'token.revoke', JSON.stringify({ token_id: id }))

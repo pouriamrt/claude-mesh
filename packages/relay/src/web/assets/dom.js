@@ -53,6 +53,7 @@ export function copyable(text) {
 /** @param {{ title: string, text: string, action: string }} o @returns {Promise<boolean>} */
 export function confirmAction({ title, text, action }) {
   const dialog = $('confirm')
+  if (dialog.open) return Promise.resolve(false) // one click must not answer two questions
   $('confirm-title').textContent = title
   $('confirm-text').textContent = text
   $('confirm-yes').textContent = action

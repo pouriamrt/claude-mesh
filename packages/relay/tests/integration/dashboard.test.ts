@@ -342,6 +342,32 @@ describe('dashboard', () => {
     $<HTMLDialogElement>('#confirm')!.close('yes')
     await see('.result pre', /--force$/)
   })
+  it('a sign-in link does not answer a question that is already open', async () => {
+    await open('alice', '#/team')
+    await see('.people', 'bob')
+    button('Remove: bob').click()
+    await see('#confirm-title', 'Remove bob?')
+    history.replaceState(null, '', `/#login=${(await t.call(t.tokens.carol, 'POST', '/v1/web/login')).body.code}`)
+    const real = globalThis.fetch
+    const methods: Array<string | undefined> = []
+    vi.stubGlobal('fetch', (path: string, init: RequestInit) => { methods.push(init.method); return real(path, init) })
+    window.dispatchEvent(new Event('hashchange'))
+    await vi.waitFor(() => expect(methods).toContain('DELETE'))
+    expect(text('#confirm-title')).toBe('Remove bob?')
+  })
+  it('the list still loads when the relay answers slower than the page asks', async () => {
+    const real = globalThis.fetch
+    const held: Array<() => void> = []
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      const res = await real(path, init)
+      if (path === '/v1/admin/tokens') await new Promise<void>(r => { held.push(r) })
+      return res
+    })
+    await open('alice', '#/team')
+    await vi.waitFor(() => { vi.advanceTimersByTime(3000); expect(held.length).toBeGreaterThan(1) })
+    held[0]!()
+    await vi.waitFor(() => expect(text('.people')).toContain('bob'))
+  })
   it('notices when an invited person joins', async () => {
     await open('alice', '#/team')
     const { body: { pair_code } } = await t.call(t.tokens.alice, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'dave' })

@@ -41,7 +41,7 @@ export async function runInvite(o: InviteOpts): Promise<void> {
   const via = { relayUrl: o.relayUrl, adminToken: o.adminToken, ...(o.fetch ? { fetch: o.fetch } : {}) }
   if (o.reset) {
     await assertResetKeepsAdmin({ ...via, handle: o.handle })
-    if (!o.yes && !(await o.confirm(`This disconnects every device "${o.handle}" has paired. Continue?`))) {
+    if (!o.yes && !(await o.confirm(`This disconnects every device "${o.handle}" has paired. Messages they haven't received yet won't reach them. Continue?`))) {
       throw new Error('Cancelled. Nothing changed.')
     }
   }

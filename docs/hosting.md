@@ -79,7 +79,7 @@ For HTTPS with your own domain, [`docker/`](../docker) has a Compose file with C
 | Disconnect one device | The Team page, or `mesh admin revoke-token <id>` |
 | See what happened | `mesh admin audit --since 2027-01-01T00:00:00Z` |
 
-A reset replaces every device that person has. Whoever uses the new invite gets messages that were still waiting, but none that were already delivered.
+A reset replaces every device that person has. Whoever uses the new invite sees none of the earlier messages, so that a host can't use a reset to read someone's mail. That includes messages that were still waiting; ask the sender to repeat them. Disconnecting a device also cancels that person's unused invites.
 
 ## Updating
 

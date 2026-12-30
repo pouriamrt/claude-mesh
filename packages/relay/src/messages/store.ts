@@ -9,6 +9,7 @@ import {
   type OutboundMessage,
 } from '@claude-mesh/shared'
 import type { Db } from '../db/db.ts'
+import { answersSince, requestKey } from './history.ts'
 
 interface ParentRow {
   id: string
@@ -17,11 +18,12 @@ interface ParentRow {
   from_handle: string
   to_handle: string
   meta_json: string
+  sent_at: string
 }
 
 // The requester's peer-agent forwards any verdict it receives to Claude Code, so
 // the relay is the only place to check that the sender was actually asked.
-function assertVerdictAnswers(parent: ParentRow | undefined, from_handle: string, msg: OutboundMessage): void {
+function assertVerdictAnswers(db: Db, team_id: string, parent: ParentRow | undefined, from_handle: string, msg: OutboundMessage): void {
   if (parent?.kind !== 'permission_request') {
     throw new Error('permission_verdict needs in_reply_to pointing at a permission_request')
   }
@@ -40,7 +42,12 @@ function assertVerdictAnswers(parent: ParentRow | undefined, from_handle: string
   if (req.expires_at && Date.parse(req.expires_at) < Date.now()) {
     throw new Error('permission_request expired')
   }
+  const answered = answersSince(db, team_id, parent.sent_at).get(requestKey(parent.from_handle, req))
+  if (answered) throw new Error(`permission_request already answered by ${answered.by}`)
 }
+
+// Whoever has a handle now may not be who had it before, so they get nothing older than this.
+const HOLDER_SINCE = "COALESCE((SELECT created_at FROM human WHERE team_id=? AND handle=?), '')"
 
 export class MessageStore {
   constructor(private readonly db: Db) {}
@@ -57,12 +64,12 @@ export class MessageStore {
     let parent: ParentRow | undefined
     if (msg.in_reply_to) {
       parent = this.db.prepare(
-        "SELECT id, thread_root, kind, from_handle, to_handle, meta_json FROM message WHERE id=? AND team_id=?"
+        "SELECT id, thread_root, kind, from_handle, to_handle, meta_json, sent_at FROM message WHERE id=? AND team_id=?"
       ).get(msg.in_reply_to, team_id) as ParentRow | undefined
       if (!parent) throw new Error(`unknown in_reply_to: ${msg.in_reply_to}`)
       thread_root = parent.thread_root ?? parent.id
     }
-    if (msg.kind === 'permission_verdict') assertVerdictAnswers(parent, from_handle, msg)
+    if (msg.kind === 'permission_verdict') assertVerdictAnswers(this.db, team_id, parent, from_handle, msg)
 
     const envelope: Envelope = EnvelopeSchema.parse({
       id: newMessageId(),
@@ -97,8 +104,7 @@ export class MessageStore {
       FROM message
       WHERE team_id=? AND id > ?
         AND (to_handle=? OR (to_handle='@team' AND from_handle != ?))
-        -- Whoever has this handle now may not be who had it before.
-        AND (delivered_at IS NULL OR sent_at >= COALESCE((SELECT created_at FROM human WHERE team_id=? AND handle=?), ''))
+        AND sent_at >= ${HOLDER_SINCE}
       ORDER BY id ASC LIMIT 1000
     `).all(team_id, since_id, to_handle, to_handle, team_id, to_handle) as EnvelopeRow[]
     return rows.map(envelopeFromRow)
@@ -111,8 +117,9 @@ export class MessageStore {
       FROM message
       WHERE team_id=? AND delivered_at IS NULL
         AND (to_handle=? OR (to_handle='@team' AND from_handle != ?))
+        AND sent_at >= ${HOLDER_SINCE}
       ORDER BY id ASC LIMIT 1000
-    `).all(team_id, to_handle, to_handle) as EnvelopeRow[]
+    `).all(team_id, to_handle, to_handle, team_id, to_handle) as EnvelopeRow[]
     return rows.map(envelopeFromRow)
   }
 

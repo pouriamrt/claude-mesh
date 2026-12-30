@@ -102,6 +102,7 @@ export function authRoute(deps: Deps) {
     const tokenId = c.get('token').id
     const nowIso = deps.now().toISOString()
     deps.db.prepare("UPDATE token SET revoked_at=? WHERE id=?").run(nowIso, tokenId)
+    deps.db.prepare('DELETE FROM pair_code WHERE consumed_at IS NULL AND human_id=?').run(c.get('human').id)
     deps.db.prepare(
       "INSERT INTO audit_log(team_id,at,actor_human_id,event,detail_json) VALUES (?,?,?,?,?)"
     ).run(

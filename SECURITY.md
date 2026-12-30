@@ -36,7 +36,7 @@ upgrades.
 
 - The dashboard signs in with a link that works once, within two minutes. The browser session lasts 24 hours and ends when the device it came from is revoked. It can't add devices, create admins or revoke that device. The page loads nothing from other sites, and its content security policy blocks inline scripts and HTML built from text.
 - `mesh dashboard` hands the link to your browser as a command-line argument, which other users of the same computer can see for a moment. On a shared computer, use `mesh dashboard --print`.
-- The dashboard shows each person only their own messages, admins included. Only you can add a device of your own. An admin can reset someone, which disconnects them, so they notice; whoever pairs next doesn't get messages that were already delivered.
+- The dashboard shows each person only their own messages, admins included. Only you can add a device of your own. An admin can reset someone, which disconnects them, so they notice; whoever pairs next gets none of the earlier messages.
 - The relay's operator can read the database, and so every message. Messages are kept until you delete them ([how](docs/hosting.md#backing-up-and-deleting-old-messages)).
 - `/health` and `/metrics` need no sign-in. They show message and connection counts, not names or content.
 - Token files are written mode `0600`; the peer-agent refuses to start if its token sits inside a git worktree with a remote (anti-`git push` leak).

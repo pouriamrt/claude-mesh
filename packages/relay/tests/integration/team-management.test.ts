@@ -29,6 +29,15 @@ describe('answering one particular request', () => {
     expect((await t.call(t.tokens.carol, 'GET', '/v1/web/state')).body.requests[0].answer).toMatchObject({ by: 'alice', behavior: 'deny' })
     expect(await answer('carol', { message_id: ids.carol })).toEqual({ status: 409, body: { error: 'already_answered', by: 'alice' } })
   })
+  it('the first answer also wins when the second comes from a Claude', async () => {
+    const id = (await t.call(t.tokens.bob, 'POST', '/v1/messages', { to: '@team', kind: 'permission_request', content: 'x', meta: { request_id: 'abcde' } })).body.id
+    await t.call(t.tokens.alice, 'POST', '/v1/permission/respond', { request_id: 'abcde', verdict: 'deny' })
+    const late = await t.call(t.tokens.carol, 'POST', '/v1/messages', {
+      to: 'bob', kind: 'permission_verdict', content: '', in_reply_to: id, meta: { request_id: 'abcde', behavior: 'allow' },
+    })
+    expect(late.status).toBe(400)
+    expect(JSON.stringify(late.body)).toContain('already answered by alice')
+  })
   it('tells the second person that it was already answered', async () => {
     const id = await ask('alice', '@team')
     expect((await answer('carol', { verdict: 'deny' })).status).toBe(200)
@@ -58,18 +67,36 @@ describe('managing people', () => {
   it('an admin cannot quietly add themselves to someone', async () => {
     expect((await admin('POST', '/users', { handle: 'bob', display_name: 'bob', add_device: true })).status).toBe(409)
   })
-  it('whoever pairs after a reset gets waiting messages, not old ones', async () => {
-    const say = (content: string) => t.call(t.tokens.carol, 'POST', '/v1/messages', { to: 'bob', kind: 'chat', content })
-    const old = (await say('PRIVATE')).body.id as string
+  const say = (content: string) => t.call(t.tokens.carol, 'POST', '/v1/messages', { to: 'bob', kind: 'chat', content })
+  const readable = () => {
+    const store = new MessageStore(t.db)
+    return [...store.fetchSince('t1', 'bob', 'msg_00000000000000000000000000'), ...store.fetchPendingFor('t1', 'bob')].map(m => m.content)
+  }
+  it.each(['reset', 'delete and create'])('whoever pairs after a %s gets none of the earlier messages', async how => {
+    await say('delivered')
     t.db.prepare('UPDATE message SET delivered_at=sent_at').run()
-    await say('waiting')
+    await say('still waiting')
     await new Promise(r => setTimeout(r, 2))
-    const { body } = await admin('POST', '/users', { handle: 'bob', display_name: 'bob', force: true })
+    if (how !== 'reset') await admin('DELETE', '/users/bob?hard=true')
+    const { body } = await admin('POST', '/users', { handle: 'bob', display_name: 'bob', force: how === 'reset' })
     const { body: { token } } = await t.call(null, 'POST', '/v1/auth/pair', { pair_code: body.pair_code, device_label: 'new' })
     expect((await t.call(token, 'GET', '/v1/web/state')).body.messages).toEqual([])
-    const all = new MessageStore(t.db).fetchSince('t1', 'bob', 'msg_00000000000000000000000000')
-    expect(all.map(m => m.content)).toEqual(['waiting'])
-    expect(all.map(m => m.id)).not.toContain(old)
+    expect(readable()).toEqual([])
+    await say('new')
+    expect(readable()).toContain('new')
+  })
+  it('a new invite for someone who never joined keeps what is waiting for them', async () => {
+    t.db.prepare("DELETE FROM token WHERE id='tk_bob'").run()
+    await say('welcome')
+    await new Promise(r => setTimeout(r, 2))
+    await admin('POST', '/users', { handle: 'bob', display_name: 'bob', force: true })
+    expect(readable()).toContain('welcome')
+  })
+  it.each(['admin', 'self'])('disconnecting a device (%s) also cancels the invites it made', async who => {
+    const { body: { pair_code } } = await t.call(t.tokens.bob, 'POST', '/v1/auth/device-code')
+    if (who === 'admin') await admin('DELETE', '/tokens/tk_bob')
+    else await t.call(t.tokens.bob, 'POST', '/v1/auth/revoke')
+    expect((await t.call(null, 'POST', '/v1/auth/pair', { pair_code, device_label: 'thief' })).status).toBe(400)
   })
   it('lists everyone, removed people included', async () => {
     await admin('POST', '/users', { handle: 'dave', display_name: 'dave' })

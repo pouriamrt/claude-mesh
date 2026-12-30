@@ -95,6 +95,7 @@ describe('signing in to the dashboard', () => {
     expect(await t.call(session, 'POST', '/v1/auth/revoke')).toEqual(refused)
     expect(await t.call(session, 'POST', '/v1/auth/device-code')).toEqual(refused)
     expect(await t.call(session, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'd', tier: 'admin' })).toEqual(refused)
+    expect(await t.call(session, 'POST', '/v1/admin/users', { handle: 'alice', display_name: 'a', force: true })).toEqual(refused)
     expect((await t.call(session, 'POST', '/v1/admin/users', { handle: 'dave', display_name: 'd' })).status).toBe(201)
     expect((await t.call(t.tokens.alice, 'GET', '/v1/admin/tokens')).status).toBe(200)
   })

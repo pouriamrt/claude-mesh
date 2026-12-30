@@ -31,6 +31,8 @@ export function teamView(ctx) {
   /** @type {Array<{ handle: string, removed: boolean }>} */
   let team = []
   let loads = 0
+  let shown = 0
+  let stale = false
   let loadedAt = -Infinity
   let drawn = ''
 
@@ -50,10 +52,15 @@ export function teamView(ctx) {
     const mine = ++loads
     loadedAt = performance.now()
     const [users, tokens] = await Promise.all([ctx.call('GET', '/v1/admin/users'), ctx.call('GET', '/v1/admin/tokens')])
-    if (mine !== loads) return
-    team = users
-    devices = tokens.filter((/** @type {Device} */ d) => d.revoked_at === null)
-    draw()
+    /** @type {Device[]} */
+    const connected = tokens.filter((/** @type {Device} */ d) => d.revoked_at === null)
+    if (mine > shown) { // answers can arrive out of order
+      shown = mine
+      team = users
+      devices = connected
+      draw()
+    }
+    return connected
   }
 
   /** @param {string} handle @param {{ pair_code: string }} answer @param {string} note @param {boolean} [replace] */
@@ -89,10 +96,10 @@ export function teamView(ctx) {
 
   /** @param {string} handle */
   const reset = handle => run(async () => {
-    await load() // they may have joined since the list was drawn
-    const connected = devices.some(d => d.handle === handle)
+    // They may have joined since the list was drawn.
+    const connected = (await load()).some(d => d.handle === handle)
     if (connected && !await confirmAction({
-      title: `New invite for ${handle}?`, text: `Every device ${handle} has connected stops working right away.`, action: 'Disconnect and create invite',
+      title: `New invite for ${handle}?`, text: `Every device ${handle} has connected stops working right away. Messages they haven't received yet won't reach them.`, action: 'Disconnect and create invite',
     })) return
     showInvite(handle, await create(handle, { force: true }), `Send this to ${handle} over a channel you trust:`, connected)
   })
@@ -144,7 +151,13 @@ export function teamView(ctx) {
 
   function update() {
     if (performance.now() - loadedAt < REFRESH_MS) return
-    load().catch(err => setText(error, explain(err)))
+    load().then(() => {
+      if (stale) setText(error, '')
+      stale = false
+    }, err => {
+      stale = true
+      setText(error, explain(err))
+    })
   }
 
   return { el, update, title: 'Manage team', focus: null }
