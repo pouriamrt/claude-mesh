@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { chooseListen } from './listen.ts'
+import { chooseListen, lanIps, tailscaleIp } from './listen.ts'
 
 type Opts = Parameters<typeof chooseListen>[0]
 const opts = (over: Partial<Opts> = {}): Opts => ({
@@ -20,6 +20,14 @@ describe('chooseListen', () => {
     expect(choices[1]).toContain('192.168.1.20')
     expect(choices[1]).toContain('not encrypted')
     expect((await chooseListen(opts({ ask: async () => 1 }))).url).toBe('http://192.168.1.20:8443')
+  })
+  it('recognises a Tailscale address when the tailscale command is missing', async () => {
+    const o = opts({ lanIps: () => ['192.168.1.20', '100.86.250.117'] })
+    await chooseListen(o)
+    const choices = vi.mocked(o.ask).mock.calls[0]![1]
+    expect(choices[1]).toMatch(/^100\.86\.250\.117 .*looks like Tailscale/)
+    expect(choices[2]).toContain('192.168.1.20')
+    expect((await chooseListen({ ...o, ask: async () => 1 })).host).toBe('100.86.250.117')
   })
   it('reuses the saved address without detecting anything', async () => {
     const saved = { host: '10.0.0.5', port: 9000, url: 'https://mesh.example' }
@@ -46,5 +54,22 @@ describe('chooseListen', () => {
   })
   it.each([0, 70000, NaN])('rejects port %s', async port => {
     await expect(chooseListen(opts({ port, host: '127.0.0.1' }))).rejects.toThrow('--port')
+  })
+})
+
+describe('detection', () => {
+  it('reads the address from tailscale ip -4', async () => {
+    const run = vi.fn(async () => ({ code: 0, output: '100.64.0.1' }))
+    expect(await tailscaleIp(run)).toBe('100.64.0.1')
+    expect(run).toHaveBeenCalledWith('tailscale', ['ip', '-4'])
+  })
+  it.each([
+    ['not installed', { code: null, output: '' }],
+    ['not connected', { code: 1, output: 'Tailscale is stopped.' }],
+  ])('returns null when Tailscale is %s', async (_name, result) => {
+    expect(await tailscaleIp(async () => result)).toBeNull()
+  })
+  it('lists only external IPv4 addresses', () => {
+    for (const ip of lanIps()) expect(ip).toMatch(/^(?!127\.)\d+(\.\d+){3}$/)
   })
 })

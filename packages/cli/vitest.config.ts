@@ -7,7 +7,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts', 'src/cli.ts'],
+      // cli.ts and prompt.ts need a real process and terminal; scripts/smoke.mjs runs the former.
+      exclude: ['src/**/*.test.ts', 'src/cli.ts', 'src/prompt.ts'],
       thresholds: { lines: 80, functions: 80, branches: 75, statements: 80 },
     },
   },

@@ -43,10 +43,14 @@ function checkUrl(s: string): string {
 }
 
 async function askHost(o: ChooseOpts): Promise<string> {
-  const lan = o.lanIps()
+  // The tailscale command is often missing from PATH on macOS, so go by its address range too.
+  const isTailscale = (ip: string): boolean => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)
+  const lan = o.lanIps().sort((a, b) => Number(isTailscale(b)) - Number(isTailscale(a)))
   const choices = [
     `${LOOPBACK}  this machine only, to try it out`,
-    ...lan.map(ip => `${ip}  anyone on this network (traffic is not encrypted; Tailscale is safer)`),
+    ...lan.map(ip => isTailscale(ip)
+      ? `${ip}  your tailnet (this looks like Tailscale)`
+      : `${ip}  anyone on this network (traffic is not encrypted; Tailscale is safer)`),
   ]
   return [LOOPBACK, ...lan][await o.ask('Who should be able to reach the relay?', choices)] ?? LOOPBACK
 }

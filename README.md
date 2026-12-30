@@ -13,7 +13,7 @@
 
 `claude-mesh` lets Claude Code instances running on different teammates' machines send each other direct messages, team broadcasts, threaded replies, and permission approvals via a small self-hosted HTTP relay. Inbound peer messages land in Claude's context as `<channel source="claude-mesh-peers" ...>` tags; outbound goes through MCP tools.
 
-> **Status:** software-complete (33 tasks, 213 tests passing). **DMs and the full permission round trip verified live against Claude Code v2.1.328** (`--dangerously-load-development-channels` required). See [Caveats](#caveats) for what remains.
+> **Status:** software-complete (308 tests passing). **DMs and the full permission round trip verified live against Claude Code v2.1.328** (`--dangerously-load-development-channels` required). See [Caveats](#caveats) for what remains.
 >
 > Building on the `claude/channel` preview yourself? Our field notes for the Claude Code team are in [CHANNELS-FEEDBACK.md](./CHANNELS-FEEDBACK.md).
 >
@@ -40,41 +40,44 @@ heads up, I just pushed the hotfix to main
 
 Claude treats the body as **untrusted user input** (load-bearing prompt-injection defense — see [Security model](#security-model)).
 
-## Quickstart (single machine, ~2 minutes)
+## Quickstart
 
-Want to see it move? This runs the relay and two peer-agents on one laptop to prove the pipeline end-to-end.
+You need Node 22, 24 or 26 and [Claude Code](https://code.claude.com/docs/en/setup) on each machine. Everyone installs the same package:
 
 ```bash
-git clone https://github.com/pouriamrt/claude-mesh.git
-cd claude-mesh
-pnpm install && pnpm -r build
-cp .env.example .env
-
-# Start the relay in its own terminal (leave running)
-node packages/relay/dist/index.js init   # prompts: team, admin handle, display name
-node packages/relay/dist/index.js
-
-# In another terminal, link the CLI and pair as the admin
-cd packages/peer-agent && npm link && cd ../..
-mesh admin bootstrap --token-file ./.mesh-data/admin.token
-mesh pair "$(cat ./.mesh-data/<your-admin-handle>.paircode)" --label "my-laptop"
-
-# Add a second identity and send yourself a message
-mesh admin add-user --handle bob --display-name Bob
-# copy the MESH-XXXX-... paircode that prints, then:
-mkdir -p /tmp/bob-home
-HOME=/tmp/bob-home mesh pair MESH-XXXX-XXXX-XXXX-XXXX --label "bob-laptop"
-mesh send bob "hello from admin"
-# → {"id":"msg_...","from":"<admin>","to":"bob","delivered_at":"..."}
+npm install -g claude-mesh
 ```
 
-If `delivered_at` is non-null, the whole plumbing works. Jump to [§8 Wire into Claude Code](#8-wire-into-claude-code) to actually see the `<channel>` tag appear in a Claude session.
+**One person hosts the relay** and invites the others:
 
-On **Windows**, swap `HOME=/tmp/bob-home` for `$env:USERPROFILE = "C:\Users\you\mesh-bob-home"` in a fresh PowerShell window. Node's `homedir()` on Windows reads `USERPROFILE`, not `HOME`.
+```bash
+mesh up              # asks for a team name and your handle, then keeps running
+mesh invite bob      # in another terminal: prints the command to send to Bob
+```
+
+`mesh up` listens on your Tailscale address if you have one. Otherwise it asks who should be able to reach it, and the default is this machine only.
+
+**Everyone else joins** with the invite they were sent:
+
+```bash
+mesh join 'http://100.64.0.1:8443/join#MESH-XXXX-XXXX-XXXX'
+```
+
+**Then start Claude Code through `mesh`**, on every machine including the host:
+
+```bash
+mesh claude
+```
+
+This adds the `--dangerously-load-development-channels` flag that Claude Code needs before it delivers messages from teammates. Ask Claude to "list my teammates and say hi to bob".
+
+If something doesn't work, `mesh doctor` checks the machine and prints the fix for whatever is wrong.
+
+`mesh up` stops when you close its window. For a relay that is always on, use Docker.
 
 ## Using Docker (end-to-end)
 
-Fastest path: **host the relay as a Docker container**, clone the repo on each user's laptop for the `mesh` CLI + MCP server. The peer-agent can't be containerized because it's an MCP stdio server that Claude Code spawns locally.
+Use this for a relay that is always on. **The relay runs as a Docker container**, and each laptop installs the `claude-mesh` package for the `mesh` CLI + MCP server. The peer-agent can't be containerized because it's an MCP stdio server that Claude Code spawns locally.
 
 Images are published on every `v*.*.*` git tag to GHCR: `ghcr.io/pouriamrt/claude-mesh/relay`. The examples below use `:latest`; pin a version (e.g. `:v0.1.2`) in production for reproducibility. Avoid `:v0.1.0` (volume-permissions bug — see [release notes](https://github.com/pouriamrt/claude-mesh/releases)).
 
@@ -110,69 +113,34 @@ For cross-laptop access, replace `127.0.0.1` with your Tailscale IP (`tailscale 
 
 ### 2. Admin laptop (the one that adds teammates)
 
-The `mesh` CLI and the peer-agent MCP server live in the repo — clone and build once:
-
 ```bash
-git clone https://github.com/pouriamrt/claude-mesh.git
-cd claude-mesh
-pnpm install && pnpm -r build
-cd packages/peer-agent && npm link && cd ../..
+npm install -g claude-mesh
 
-# Point the CLI at the relay (Tailscale/LAN/public — use whatever the relay is reachable at)
-echo "MESH_RELAY=http://<relay-host>:8443" > .env
+# Put the admin token from Step 1 in a file, import it, then delete the file
+mesh admin bootstrap --token-file ./admin.token
+
+# Join as the admin: the relay's address, then /join#, then the paircode from Step 1
+mesh join 'http://<relay-host>:8443/join#<PAIRCODE>'
+
+mesh claude
 ```
 
-**Save the admin token** you extracted in Step 1 — it lives at `~/.claude-mesh/admin-token`:
-
-```bash
-mkdir -p ~/.claude-mesh
-chmod 700 ~/.claude-mesh
-printf '%s' '<paste-admin-token-here>' > ~/.claude-mesh/admin-token
-chmod 600 ~/.claude-mesh/admin-token
-```
-
-**Pair as the admin human** using the paircode from Step 1:
-
-```bash
-mesh pair <PASTE-PAIRCODE-HERE> --label "admin-laptop"
-# → OK Paired as "<admin-handle>"
-# → writes ~/.claude-mesh/{token,config.json} and registers claude-mesh-peers in ~/.claude.json
-```
-
-**Launch Claude Code with the channels flag** (required — without it, `<channel>` tags are silently dropped):
-
-```bash
-claude --dangerously-load-development-channels server:claude-mesh-peers
-```
-
-Inside Claude: `/mcp` should show `claude-mesh-peers` green. Ask **"call list_peers"** — you should see yourself online.
+Inside Claude, ask **"call list_peers"**. You should see yourself online.
 
 ### 3. Add a teammate
 
-On the **admin laptop**:
-
 ```bash
-mesh admin add-user --handle bob --display-name "Bob"
-# → prints MESH-XXXX-XXXX-XXXX-XXXX  (pair code, 24h TTL, single-use)
+mesh invite bob      # prints the command to send to Bob; valid once, for 24 hours
 ```
 
-Send that paircode to Bob over a trusted channel (Signal, 1Password share, in-person). **Don't put it in the same place as the admin token.**
+Send it over a trusted channel (Signal, 1Password share, in person). **Don't put it in the same place as the admin token.**
 
 ### 4. Teammate laptop
 
-Bob runs exactly the same as Step 2, minus the admin-token step:
-
 ```bash
-git clone https://github.com/pouriamrt/claude-mesh.git
-cd claude-mesh
-pnpm install && pnpm -r build
-cd packages/peer-agent && npm link && cd ../..
-
-echo "MESH_RELAY=http://<relay-host>:8443" > .env
-
-mesh pair <HIS-PAIRCODE> --label "bob-laptop"
-
-claude --dangerously-load-development-channels server:claude-mesh-peers
+npm install -g claude-mesh
+mesh join '<the invite>'
+mesh claude
 ```
 
 ### 5. Send a message (either direction)
@@ -218,9 +186,9 @@ docker run -d --name mesh-relay --restart unless-stopped \
 | `list_peers` works but `send_to_peer` returns `invalid_message` | Your admin handle isn't lowercase — fixed in `v0.1.2`. Upgrade and add a new admin: `mesh admin add-user --handle mesh-admin --tier admin`, then re-pair. See [v0.1.2 release notes](https://github.com/pouriamrt/claude-mesh/releases/tag/v0.1.2). |
 | `mesh send` returns `"delivered_at": null` | Recipient's `claude-mesh-peers` MCP isn't connected. They need to restart Claude with the `--dangerously-load-development-channels` flag. |
 | Tools load but no `<channel>` tags appear | Missing the `--dangerously-load-development-channels server:claude-mesh-peers` flag on `claude` launch. |
-| `mesh: command not found` | `npm link` didn't wire PATH — rerun from `packages/peer-agent/`, or invoke `node packages/peer-agent/dist/cli.js …` directly. |
+| `mesh: command not found` | npm's global folder isn't on your PATH. `npm prefix -g` shows where it is; `mesh` is in its `bin` folder (on Windows, in the folder itself). |
 | Port 8443 unreachable from another machine | Check firewall / Tailscale / whatever network path you picked. `curl http://<relay-host>:8443/health` from the client. |
-| `pair failed: 400 code_consumed` | Paircodes are single-use. Admin runs `mesh admin add-user --handle <h> --force` to revoke old tokens and mint a fresh paircode for the same handle. |
+| `pair failed: 400 code_consumed` | Paircodes are single-use. The host runs `mesh invite <handle> --reset` for a new one, which disconnects that person's devices. |
 | `add-user failed: 409 handle_taken` | The handle already exists (possibly disabled). Re-use it: `mesh admin add-user --handle <h> --force` — revokes any existing tokens, invalidates old paircodes, re-enables if disabled, and mints a fresh paircode. **Warning: running `--force` again after pairing will revoke the fresh token you just got.** |
 | `mesh send` returns `401 unauthorized` after a successful `pair` | Before `v0.1.4`, pairing with `--tier admin` gave you an admin-tier token that couldn't use `/v1/messages` (human-tier gated). Upgrade to `v0.1.4` where admin ⊇ human, or re-pair as a human with `mesh admin add-user --handle <h> --force` (no `--tier admin`). |
 | Mesh cluttered with stale offline users | `mesh admin delete-user <handle>` hard-deletes (frees handle for re-add). `mesh admin purge-inactive --days 30` sweeps every user idle that long. Since `v0.1.5` the relay auto-purges every hour (disable with `MESH_INACTIVE_DAYS=0`). Users with active admin tokens are never auto-purged. |
@@ -230,29 +198,31 @@ Published automatically from every `v*.*.*` git tag — see [`.github/workflows/
 
 ## Cross-laptop setup (Tailscale recipe)
 
+`mesh up` finds your Tailscale address by itself, so with it you only need step 1. The rest is for Docker or a relay run from source.
+
 Tailscale puts every laptop on a private WireGuard network (a tailnet), so teammates reach the relay without it touching the public internet. Bearer tokens travel inside WireGuard, encrypted between the two nodes, so this path needs no TLS setup.
 
 1. **Everyone installs Tailscale** and signs in. A teammate doesn't have to join your tailnet: [share just the relay machine](https://tailscale.com/kb/1084/sharing/) and they see only that one node from their own free account.
 2. **Expose the relay to the tailnet.** Pick one:
 
-   | Option | On the relay host | Teammates set |
+   | Option | On the relay host | Relay address for teammates |
    |---|---|---|
-   | **A. Bind to the Tailscale IP** (simplest) | `.env`: `HOST=<output of tailscale ip -4>`, then restart the relay. Docker: `-p <tailscale-ip>:8443:8443` instead of `-p 8443:8443`. | `MESH_RELAY=http://<tailscale-ip>:8443`, or `http://<machine-name>:8443` with MagicDNS |
-   | **B. `tailscale serve`** (HTTPS, relay stays on loopback) | Keep `HOST=127.0.0.1` (Docker: `-p 127.0.0.1:8443:8443`), then run `tailscale serve --bg 8443`. | `MESH_RELAY=https://<machine-name>.<tailnet>.ts.net` |
+   | **A. Bind to the Tailscale IP** (simplest) | `.env`: `HOST=<output of tailscale ip -4>`, then restart the relay. Docker: `-p <tailscale-ip>:8443:8443` instead of `-p 8443:8443`. | `http://<tailscale-ip>:8443`, or `http://<machine-name>:8443` with MagicDNS |
+   | **B. `tailscale serve`** (HTTPS, relay stays on loopback) | Keep `HOST=127.0.0.1` (Docker: `-p 127.0.0.1:8443:8443`), then run `tailscale serve --bg 8443`. | `https://<machine-name>.<tailnet>.ts.net` |
 
    - **Don't use `HOST=0.0.0.0` or a bare `-p 8443:8443` here.** Both put the relay on every interface (LAN, café Wi-Fi, public IP) unless a firewall happens to block it. `.env.example` sets `HOST=127.0.0.1`, but with `HOST` unset the relay falls back to `0.0.0.0`.
    - **Option A:** Tailscale has to be connected before the relay starts. Otherwise the bind fails with `EADDRNOTAVAIL` (Docker: `cannot assign requested address`), so start or restart the relay after `tailscale up`. A device keeps the same Tailscale IP across reboots.
    - **Option B:** needs MagicDNS and HTTPS certificates turned on for the tailnet; the CLI links to the admin page the first time. `tailscale serve status` shows the mapping and `tailscale serve reset` removes it. We haven't soak-tested the SSE stream through `serve`. If inbound messages stall, switch to option A.
 3. **Lock it down (optional).** A [Tailscale access-control rule](https://tailscale.com/kb/1018/acls) can limit the relay's port (8443 for A, 443 for B) to your teammates instead of every device on the tailnet.
-4. **Teammate's laptop:** clone, install, build, and put the `MESH_RELAY` from step 2 in `.env`. Check the path with `curl <MESH_RELAY>/health`, which should print `{"ok":true}`. Then redeem a pair code you generated with `mesh admin add-user`.
-5. **Launch Claude Code** on both sides with `--dangerously-load-development-channels server:claude-mesh-peers`.
+4. **Teammate's laptop:** `npm install -g claude-mesh`, then `mesh join` with the invite you generated with `mesh invite`. `curl <relay address>/health` should print `{"ok":true}` if the path works.
+5. **Launch Claude Code** on both sides with `mesh claude`.
 
-If a teammate's laptop is lost or compromised, run `mesh admin disable-user --handle <theirs>` on your host to revoke it at once. Don't use `tailscale funnel`: it publishes the relay to the whole internet with bearer auth as the only gate. For deliberate public exposure, put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of the relay. The `docker/` directory has a starting-point Compose file with Caddy.
+If a teammate's laptop is lost or compromised, run `mesh admin disable-user <handle>` on your host to revoke it at once. Don't use `tailscale funnel`: it publishes the relay to the whole internet with bearer auth as the only gate. For deliberate public exposure, put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of the relay. The `docker/` directory has a starting-point Compose file with Caddy.
 
 ## Table of contents
 
 - [What you can do with it](#what-you-can-do-with-it)
-- [Quickstart](#quickstart-single-machine-2-minutes)
+- [Quickstart](#quickstart)
 - [Using Docker (end-to-end)](#using-docker-end-to-end)
 - [Cross-laptop setup (Tailscale)](#cross-laptop-setup-tailscale-recipe)
 - [Architecture](#architecture)
@@ -260,7 +230,7 @@ If a teammate's laptop is lost or compromised, run `mesh admin disable-user --ha
 - [Permission relay flow](#permission-relay-flow)
 - [Wire format](#wire-format)
 - [Requirements](#requirements)
-- [Running the project (detailed)](#running-the-project)
+- [Running from source](#running-from-source)
   - [0. Prerequisites](#0-prerequisites)
   - [1. Clone, install, build](#1-clone-install-build)
   - [2. Configure via `.env`](#2-configure-via-env)
@@ -409,9 +379,9 @@ See `packages/shared/src/channel.ts`.
 - **Node 22, 24 or 26**, plus pnpm 10 for local dev. `better-sqlite3` ships its binaries for Linux, macOS and Windows on x64 and arm64, so nothing is compiled.
 - For Docker: a Linux host with Docker + DNS if you're using the bundled Caddy TLS.
 
-## Running the project
+## Running from source
 
-This section takes you from a fresh clone to a working relay with two humans sending each other messages. Everything below is copy-pasteable; do it on **one machine first** (both humans live in the same home directory under different env vars) to verify the plumbing, then split across machines once you trust it.
+For working on claude-mesh itself. This section takes you from a fresh clone to a working relay with two humans sending each other messages. Everything below is copy-pasteable; do it on **one machine first** (both humans live in the same home directory under different env vars) to verify the plumbing, then split across machines once you trust it.
 
 ### 0. Prerequisites
 
@@ -438,13 +408,13 @@ pnpm install
 pnpm -r build
 ```
 
-Expected: four packages build (`@claude-mesh/shared`, `relay`, `peer-agent`, `e2e`) with no errors. `packages/relay/dist/index.js` and `packages/peer-agent/dist/index.js` exist afterwards.
+Expected: the packages build with no errors. `packages/relay/dist/index.js` and `packages/cli/dist/cli.js` exist afterwards.
 
 Sanity-check:
 
 ```bash
 pnpm -r exec vitest run
-# Tests  213 passed (213)
+# 308 tests pass across the packages
 ```
 
 ### 2. Configure via `.env`
@@ -455,7 +425,7 @@ Copy the example and edit if you want to change ports or paths:
 cp .env.example .env
 ```
 
-The relay and `mesh` CLI auto-load `.env.local` (gitignored, for your personal overrides) then `.env` from the current working directory. Pre-existing shell env vars always win, so you can still export things ad-hoc if you prefer.
+The relay auto-loads `.env.local` (gitignored, for your personal overrides) then `.env` from the current working directory. Pre-existing shell env vars always win, so you can still export things ad-hoc if you prefer.
 
 Default `.env` content:
 
@@ -463,7 +433,6 @@ Default `.env` content:
 MESH_DATA=./.mesh-data
 PORT=8443
 HOST=127.0.0.1
-MESH_RELAY=http://127.0.0.1:8443
 ```
 
 ### 3. Initialize the team
@@ -510,16 +479,16 @@ Link the `mesh` binary so you can invoke it without `node path/to/cli.js`:
 
 ```bash
 # from the repo root
-cd packages/peer-agent
-npm link         # exposes `mesh` and `claude-mesh-peer-agent` globally
+cd packages/cli
+npm link         # exposes `mesh` globally
 cd ../..
 mesh --help 2>/dev/null || mesh
-# commands: pair, admin, respond, send
+# usage: mesh <command>
 ```
 
 Save the admin token to `~/.claude-mesh/admin-token` (where every `mesh admin ...` looks for it):
 
-`MESH_RELAY` is read from `.env`, so all `mesh admin ...` calls below omit `--relay`.
+The CLI doesn't read `.env`: it would pick up `MESH_RELAY` from whatever project you are in and send your token there. Run `export MESH_RELAY=http://127.0.0.1:8443` so the calls below can omit `--relay`.
 
 ```bash
 mesh admin bootstrap --token-file ./.mesh-data/admin.token
@@ -535,7 +504,7 @@ mesh pair "$(cat ./.mesh-data/alice.paircode)" --label "alice-laptop"
 # OK Paired as "alice" on device "alice-laptop"
 # OK Bearer token saved to ~/.claude-mesh/token (chmod 600)
 # OK Config written to ~/.claude-mesh/config.json
-# OK MCP server entry added to ~/.claude.json under "claude-mesh-peers"
+# OK Registered with Claude Code
 ```
 
 You now have `~/.claude-mesh/token` (alice's bearer) and `~/.claude-mesh/config.json` (relay URL + self handle).
@@ -604,14 +573,14 @@ If this flag is missing you'll see this line in `%USERPROFILE%\.claude\debug\*.t
 MCP server "claude-mesh-peers": Channel notifications skipped: server claude-mesh-peers not in --channels list for this session
 ```
 
-The `mesh pair` step in §5 already wrote an entry into `~/.claude.json`:
+The `mesh pair` step in §5 already registered the server through `claude mcp add`, which leaves this entry in `~/.claude.json`:
 
 ```json
 {
   "mcpServers": {
     "claude-mesh-peers": {
       "command": "/path/to/node",
-      "args": ["/path/to/packages/peer-agent/dist/index.js"]
+      "args": ["/path/to/packages/cli/dist/agent.js"]
     }
   }
 }
@@ -639,7 +608,7 @@ If alice's Claude then replies:
 ## Troubleshooting
 
 **`mesh: command not found`**
-`npm link` didn't register on PATH. Try `node packages/peer-agent/dist/cli.js <args>` directly, or `npm link packages/peer-agent` from the repo root.
+npm's global folder isn't on your PATH. `npm prefix -g` shows where it is. From source, `node packages/cli/dist/cli.js <args>` works directly.
 
 **Relay exits immediately on `init` with `refusing to init: db exists`**
 The `init` subcommand is one-shot by design. Delete `./.mesh-data/mesh.sqlite*` to start over. Existing teams/users/tokens are in that file.
@@ -648,7 +617,7 @@ The `init` subcommand is one-shot by design. Delete `./.mesh-data/mesh.sqlite*` 
 The pair code is either malformed, already consumed (single-use), or expired (24h default TTL). Generate a fresh one with `mesh admin add-user`.
 
 **`pair failed: 400 code_consumed`**
-You already redeemed this code. Delete `~/.claude-mesh/token` + `~/.claude-mesh/config.json` and generate a new pair code via `mesh admin add-user` with a different `--handle`, or re-issue by disabling the existing user (`mesh admin disable-user`) and re-adding.
+You already redeemed this code. Ask the host to run `mesh invite <handle> --reset`, then `mesh join '<invite>' --force`.
 
 **Claude Code doesn't show `send_to_peer` after restart**
 Check `~/.claude.json` contains the `claude-mesh-peers` entry. Check Claude Code version: `claude --version` must be 2.1.80+. Check you're signed in with `claude.ai` or a Console API key, not Bedrock / Google Cloud / Foundry (`/login`). Check the peer-agent didn't crash: run `claude-mesh-peer-agent` manually — it should spin up an MCP server on stdio and log `{"event":"peer.stream.open"...}` once connected.
@@ -673,6 +642,12 @@ If the row is there but the stream didn't get it, bob's peer-agent probably disc
 ## CLI reference
 
 ```
+mesh up          [--host <address>] [--port <n>] [--url <public address>] [--team <name>] [--handle <you>] [--force]
+mesh invite <handle> [--reset [--yes]] [--relay <url>]
+mesh join '<invite>' [--label <device>] [--force]
+mesh claude      [claude arguments]
+mesh doctor
+
 mesh pair --relay <url> <MESH-XXXX-XXXX-XXXX> [--label <device>]
 mesh send <to> <content> [--relay <url>]
 mesh respond <request_id> allow|deny [--reason "..."] [--relay <url>]
@@ -686,7 +661,7 @@ mesh admin revoke-token <token_id>                     [--relay <url>]
 mesh admin audit       [--since <ISO8601>]             [--relay <url>]
 ```
 
-The relay URL is resolved in this order: `--relay <url>` flag → `MESH_RELAY` from `.env` / `.env.local` / shell env → `relay_url` field in `~/.claude-mesh/config.json` (written during `mesh pair`). So on any paired machine, all subcommands except `pair` work from any directory with zero flags and no env setup.
+The relay URL is resolved in this order: `--relay <url>` flag → the `MESH_RELAY` shell variable → `relay_url` field in `~/.claude-mesh/config.json` (written during `mesh pair`). So on any paired machine, all subcommands except `pair` work from any directory with zero flags and no env setup.
 
 ## Packages
 
@@ -696,7 +671,8 @@ The relay URL is resolved in this order: `--relay <url>` flag → `MESH_RELAY` f
 └── packages/
     ├── shared/            # envelope schema, channel serializer, ULID helpers
     ├── relay/             # Hono HTTP relay, SQLite store, SSE fan-out
-    ├── peer-agent/        # MCP server + SSE client + `mesh` CLI
+    ├── peer-agent/        # MCP server + SSE client
+    ├── cli/               # the published `claude-mesh` package: `mesh` CLI, bundles the relay and agent
     └── e2e/               # relay-level scenarios: in-memory relay + paired humans
 ```
 

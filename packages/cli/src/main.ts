@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join as joinPath } from 'node:path'
 import spawn from 'cross-spawn'
@@ -105,6 +106,9 @@ async function up(args: string[]): Promise<void> {
 async function invite(args: string[]): Promise<void> {
   const handle = args[0]
   if (!handle || handle.startsWith('-')) throw usageError('invite')
+  if (!existsSync(joinPath(meshDir(homedir()), 'admin-token'))) {
+    throw new Error('Only the machine that hosts the relay can create invites. Hosting with Docker? See "mesh admin bootstrap" in the README.')
+  }
   await runInvite({
     handle, reset: args.includes('--reset'), yes: args.includes('--yes'), home: homedir(),
     relayUrl: resolveRelayUrl(args), adminToken: readAdminToken(), confirm, out,

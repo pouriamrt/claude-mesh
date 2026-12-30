@@ -18,7 +18,7 @@ The repo is a **pnpm 10 workspace**. Node 22, 24 or 26. Run from the repo root.
 pnpm install                                   # install all workspace deps
 pnpm -r build                                  # build every package
 pnpm -r typecheck                              # tsc --noEmit across the workspace
-pnpm -r exec vitest run                        # full suite (~213 tests)
+pnpm -r exec vitest run                        # full suite (~308 tests)
 pnpm -r test:ci                                # vitest run + coverage thresholds
 
 # Scope to one package:
@@ -37,8 +37,9 @@ Claude Code ──stdio──▶ peer-agent (MCP channel server) ──HTTPS/SSE
 
 1. **`@claude-mesh/shared`** — zod envelope schema (the wire format), `<channel>` serializer, monotonic ULID helpers, constants. Pure types/validators, no IO.
 2. **`@claude-mesh/relay`** — Hono + better-sqlite3 + SSE. Routes: `POST /v1/messages` (Idempotency-Key), `GET /v1/stream?since=<ulid>`, `POST /v1/presence`, `GET /v1/peers`, `POST /v1/auth/pair`, `POST /v1/permission/respond`, `/v1/admin/*`. In-memory fanout registry; SQLite for durable buffering.
-3. **`@claude-mesh/peer-agent`** — stdio MCP server declaring `experimental['claude/channel']` (+ `claude/channel/permission` when enabled). Inbound: SSE → `InboundDispatcher` → `notifications/claude/channel` (chats and peer permission requests, the latter tagged `kind="permission_request"`) or `notifications/claude/channel/permission` (verdicts). Outbound: MCP tools `send_to_peer`, `list_peers`, `set_summary`, `respond_to_permission`, plus the `notifications/claude/channel/permission_request` client-notification handler (`permission-outbound.ts`) that fans approval requests out per `approval_routing`. Also home of the `mesh` CLI (`pair`, `send`, `respond`, `admin ...`).
-4. **`@claude-mesh/e2e`** — in-memory relay + paired humans; relay-level scenario tests only (no real Claude, see gotcha 5).
+3. **`@claude-mesh/peer-agent`** — stdio MCP server declaring `experimental['claude/channel']` (+ `claude/channel/permission` when enabled). Inbound: SSE → `InboundDispatcher` → `notifications/claude/channel` (chats and peer permission requests, the latter tagged `kind="permission_request"`) or `notifications/claude/channel/permission` (verdicts). Outbound: MCP tools `send_to_peer`, `list_peers`, `set_summary`, `respond_to_permission`, plus the `notifications/claude/channel/permission_request` client-notification handler (`permission-outbound.ts`) that fans approval requests out per `approval_routing`. The `pair`, `send`, `respond` and `admin` implementations live in its `src/cli/`.
+4. **`claude-mesh`** (`packages/cli`) — the only published package. The `mesh` CLI (`up`, `invite`, `join`, `claude`, `doctor`, plus `pair`, `send`, `respond`, `admin`). Imports relay and peer-agent source by relative path; esbuild bundles it into `dist/cli.js` and `dist/agent.js`. Published dependencies are pinned exactly, because npm installs ignore our lockfile. `node packages/cli/scripts/smoke.mjs` installs the packed tarball and runs the whole setup.
+5. **`@claude-mesh/e2e`** — in-memory relay + paired humans; relay-level scenario tests only (no real Claude, see gotcha 5).
 
 ### Key invariants to preserve
 
@@ -71,6 +72,9 @@ Every change is a TDD cycle: **failing test → RED → implement → GREEN → 
 4. **Channel notifications are silently dropped** unless Claude Code launches with `--dangerously-load-development-channels server:claude-mesh-peers`. The only trace is a "Channel notifications skipped" line in `~/.claude/debug/*.txt`.
 5. **The dev-channels flag is ignored under `-p` and the Agent SDK** — the channel never registers (no gate line in the debug log at all), so channel delivery cannot be tested headlessly. The old `CLAUDE_DRIVER` scenarios were deleted for this; verify live in an interactive session.
 6. **`notifications/claude/channel/permission_request` is client→server only.** Claude Code registers inbound handlers for just `notifications/claude/channel` and `.../permission`, and renders `source="<server name>"` itself. Anything the approver must see goes out as a plain channel event; never emit a `source` meta key.
+7. **`claude mcp list` and `claude mcp get` start the agent**, call `tools/list` and kill it within ~10 ms (measured on 2.1.358). The agent waits `STREAM_START_DELAY_MS` before streaming, or that short run would take queued messages. Never call either from our own code.
+8. **Never write `~/.claude.json`.** Register through `claude mcp add`; reading the file is fine.
+9. **The CLI must not load `.env` from the current folder.** Installed globally, it would send the bearer token to whatever `MESH_RELAY` a project sets.
 
 ## What *not* to do
 
