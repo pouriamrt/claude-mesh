@@ -66,8 +66,8 @@ async function signIn() {
   const { token, handle } = await call(null, 'POST', '/v1/web/session', { code })
   const last = localStorage.getItem(HANDLE)
   // Anyone on the team can make a link to their own account, and you would then write as them.
-  if (last && last !== handle && !await confirmAction({
-    title: `Sign in as ${handle}?`, text: `This browser was last signed in as ${last}. Only continue if you opened this link yourself.`, action: 'Sign in',
+  if (last !== handle && !await confirmAction({
+    title: `Sign in as ${handle}?`, text: `${last ? `This browser was last signed in as ${last}. ` : ''}Only continue if you opened this link yourself, with mesh dashboard.`, action: 'Sign in',
   })) return void call(token, 'DELETE', '/v1/web/session').catch(() => {})
   localStorage.setItem(SESSION, token)
 }

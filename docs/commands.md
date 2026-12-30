@@ -7,7 +7,7 @@
 | Command | |
 |---|---|
 | `mesh claude [arguments]` | Start Claude Code with messages switched on. Everything after `claude` is passed on, so `mesh claude --resume` works |
-| `mesh dashboard [--print]` | Open the dashboard, signed in. `--print` shows the link instead, for a machine without a browser. The link works once, for two minutes |
+| `mesh dashboard [--print]` | Open the dashboard, signed in. `--print` shows the link instead, for a machine without a browser. The link works once, for two minutes. A browser asks you to confirm the first time |
 | `mesh send <to> <text>` | Send a message. Put the text in quotes. `'@team'` reaches everyone |
 | `mesh doctor` | Check this machine and print how to fix what is wrong |
 
