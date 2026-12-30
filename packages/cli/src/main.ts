@@ -5,6 +5,7 @@ import { resolveRelayUrl } from '../../peer-agent/src/cli/relay-url.ts'
 import { runRespond } from '../../peer-agent/src/cli/respond.ts'
 import { runSend } from '../../peer-agent/src/cli/send.ts'
 import { argValue } from './args.ts'
+import { runDoctor, type DoctorOpts } from './doctor.ts'
 import { runInvite } from './invite.ts'
 import { confirm } from './prompt.ts'
 import { agentPath, registerMcp, runCommand } from './register.ts'
@@ -23,6 +24,11 @@ const COMMANDS: Record<string, Command> = {
     usage: 'mesh invite <handle> [--reset [--yes]] [--relay <url>]',
     summary: 'Create an invite for a teammate (host only)',
     run: invite,
+  },
+  doctor: {
+    usage: 'mesh doctor',
+    summary: 'Check this machine and say how to fix what is wrong',
+    run: async () => await runDoctor({ ...environment(), out }) ? 0 : 1,
   },
   send: {
     usage: 'mesh send <to> <content> [--relay <url>]',
@@ -44,6 +50,10 @@ const COMMANDS: Record<string, Command> = {
     summary: 'Manage users, devices and the audit log',
     run: runAdmin,
   },
+}
+
+function environment(): DoctorOpts {
+  return { home: homedir(), env: process.env, nodeVersion: process.versions.node, agent: agentPath(), run: runCommand }
 }
 
 function usageError(name: string): Error {
