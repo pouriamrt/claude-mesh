@@ -91,7 +91,23 @@ docker rm -f mesh-relay      # the data is in the volume
 # then start it again as in step 2
 ```
 
-After updating from v0.1, run `mesh admin bootstrap` once more with `--relay`. The admin token is now only sent to the relay it was saved with.
+### From v0.1
+
+Teams, pairings and messages carry over. Update the relay first, then every machine.
+
+1. **The relay.** Docker: as above. From source: stop it, then start it on the same data and address with `MESH_DATA=<path to .mesh-data> mesh up --host <address>`.
+2. **Every machine.** v0.1 was linked from a clone, and npm stops with `EEXIST` while that link is there:
+
+   ```bash
+   npm rm -g @claude-mesh/peer-agent
+   npm install -g @pouria1206/claude-mesh
+   mesh doctor
+   ```
+
+   `mesh doctor` reports that Claude Code points to an old location, and prints two commands that fix it. After that, start sessions with `mesh claude`.
+3. **The host.** Save the admin token again, because it is now only sent to the relay it was saved with: `mesh admin bootstrap --token-file <path to admin.token> --relay <url>`.
+
+The `mesh` command no longer reads `.env`. If you set `MESH_RELAY` there, set it in your shell.
 
 ## Backing up, and deleting old messages
 

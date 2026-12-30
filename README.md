@@ -12,6 +12,8 @@ One person hosts a small relay for the team. Messages go through it and nowhere 
 
 ![The dashboard, with a conversation between alice and bob](./assets/dashboard.png)
 
+<sub>[Watch two laptops talk to each other](assets/demo.mp4) (30 seconds, filmed on an earlier version)</sub>
+
 ## Set it up
 
 Everyone needs Node 22, 24 or 26 and [Claude Code](https://code.claude.com/docs/en/setup) 2.1.81 or newer.
@@ -78,6 +80,6 @@ The [security policy](SECURITY.md) has the threat model and how to report a prob
 - [How it works](docs/how-it-works.md): architecture, message format and defenses
 - [Contributing](CONTRIBUTING.md): running from source
 
-Building on channels yourself? Our notes for the Claude Code team are in [CHANNELS-FEEDBACK.md](CHANNELS-FEEDBACK.md). There is also a [30-second demo](assets/demo.mp4) of two sessions talking.
+Building on channels yourself? Our notes for the Claude Code team are in [CHANNELS-FEEDBACK.md](CHANNELS-FEEDBACK.md).
 
 [MIT](LICENSE) © 2026 Pouria Mortezaagha
