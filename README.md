@@ -13,7 +13,7 @@
 
 `claude-mesh` lets Claude Code instances running on different teammates' machines send each other direct messages, team broadcasts, threaded replies, and permission approvals via a small self-hosted HTTP relay. Inbound peer messages land in Claude's context as `<channel source="claude-mesh-peers" ...>` tags; outbound goes through MCP tools.
 
-> **Status:** software-complete (308 tests passing). **DMs and the full permission round trip verified live against Claude Code v2.1.328** (`--dangerously-load-development-channels` required). See [Caveats](#caveats) for what remains.
+> **Status:** software-complete (369 tests passing). **DMs and the full permission round trip verified live against Claude Code v2.1.328** (`--dangerously-load-development-channels` required). See [Caveats](#caveats) for what remains.
 >
 > Building on the `claude/channel` preview yourself? Our field notes for the Claude Code team are in [CHANNELS-FEEDBACK.md](./CHANNELS-FEEDBACK.md).
 >
@@ -117,7 +117,7 @@ For cross-laptop access, replace `127.0.0.1` with your Tailscale IP (`tailscale 
 npm install -g claude-mesh
 
 # Put the admin token from Step 1 in a file, import it, then delete the file
-mesh admin bootstrap --token-file ./admin.token
+mesh admin bootstrap --token-file ./admin.token --relay http://<relay-host>:8443
 
 # Join as the admin: the relay's address, then /join#, then the paircode from Step 1
 mesh join 'http://<relay-host>:8443/join#<PAIRCODE>'
@@ -414,7 +414,7 @@ Sanity-check:
 
 ```bash
 pnpm -r exec vitest run
-# 308 tests pass across the packages
+# 369 tests pass across the packages
 ```
 
 ### 2. Configure via `.env`
@@ -486,12 +486,12 @@ mesh --help 2>/dev/null || mesh
 # usage: mesh <command>
 ```
 
-Save the admin token to `~/.claude-mesh/admin-token` (where every `mesh admin ...` looks for it):
+Save the admin token to `~/.claude-mesh/admin-token`, together with the address of its relay. `mesh invite` and `mesh admin` send the token only there:
 
-The CLI doesn't read `.env`: it would pick up `MESH_RELAY` from whatever project you are in and send your token there. Run `export MESH_RELAY=http://127.0.0.1:8443` so the calls below can omit `--relay`.
+The CLI doesn't read `.env`: it would pick up `MESH_RELAY` from whatever project you are in and send your token there. Run `export MESH_RELAY=http://127.0.0.1:8443` so that `mesh pair` below can omit `--relay`.
 
 ```bash
-mesh admin bootstrap --token-file ./.mesh-data/admin.token
+mesh admin bootstrap --token-file ./.mesh-data/admin.token --relay http://127.0.0.1:8443
 # OK Admin token saved to ~/.claude-mesh/admin-token
 ```
 
@@ -620,7 +620,7 @@ The pair code is either malformed, already consumed (single-use), or expired (24
 You already redeemed this code. Ask the host to run `mesh invite <handle> --reset`, then `mesh join '<invite>' --force`.
 
 **Claude Code doesn't show `send_to_peer` after restart**
-Check `~/.claude.json` contains the `claude-mesh-peers` entry. Check Claude Code version: `claude --version` must be 2.1.80+. Check you're signed in with `claude.ai` or a Console API key, not Bedrock / Google Cloud / Foundry (`/login`). Check the peer-agent didn't crash: run `claude-mesh-peer-agent` manually — it should spin up an MCP server on stdio and log `{"event":"peer.stream.open"...}` once connected.
+Run `mesh doctor`: it checks the registration, the Claude Code version, the pairing and the relay, and prints the fix. It can't check how you are signed in: channels need `claude.ai` or a Console API key, not Bedrock, Google Cloud or Foundry (`/login`).
 
 **Tools work but `<channel>` tags never arrive in Claude's context**
 You didn't launch Claude Code with `--dangerously-load-development-channels server:claude-mesh-peers`. See §8 above.
@@ -652,7 +652,7 @@ mesh pair --relay <url> <MESH-XXXX-XXXX-XXXX> [--label <device>]
 mesh send <to> <content> [--relay <url>]
 mesh respond <request_id> allow|deny [--reason "..."] [--relay <url>]
 
-mesh admin bootstrap   --token-file <path>             [--relay <url>]
+mesh admin bootstrap   --token-file <path>              --relay <url>
 mesh admin add-user    --handle <h> [--display-name <n>] [--tier human|admin] [--force] [--relay <url>]
 mesh admin disable-user <handle>                       [--relay <url>]
 mesh admin delete-user  <handle>                       [--relay <url>]   # hard delete, frees handle
@@ -661,7 +661,11 @@ mesh admin revoke-token <token_id>                     [--relay <url>]
 mesh admin audit       [--since <ISO8601>]             [--relay <url>]
 ```
 
-The relay URL is resolved in this order: `--relay <url>` flag → the `MESH_RELAY` shell variable → `relay_url` field in `~/.claude-mesh/config.json` (written during `mesh pair`). So on any paired machine, all subcommands except `pair` work from any directory with zero flags and no env setup.
+`mesh invite` and `mesh admin` use the relay saved with the admin token, unless you pass `--relay`. They ignore `MESH_RELAY` and your pairing, so the token can't reach another team's relay. After upgrading from v0.1, run `mesh admin bootstrap` once more to save the address.
+
+For the other commands, the relay URL is resolved in this order: `--relay <url>` flag → the `MESH_RELAY` shell variable → `relay_url` field in `~/.claude-mesh/config.json` (written during `mesh pair`). So on a paired machine they work from any directory without flags.
+
+To send text that looks like an option, put `--` before it: `mesh send bob -- --help`.
 
 ## Packages
 

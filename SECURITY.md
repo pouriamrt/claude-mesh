@@ -38,7 +38,9 @@ upgrades.
 - Tokens are never logged, never passed to child processes via env, never shown to the model.
 - A remote peer's approval never bypasses the local user: the local permission dialog always opens too, first answer wins.
 - On the approving side, a teammate's request reaches Claude as a `kind="permission_request"` channel event. The `instructions` tell Claude to show it to its own user and call `respond_to_permission` only with the verdict that user gives. With permission relay off, inbound requests are dropped before Claude sees them.
-- Revocation is immediate: `mesh admin disable-user <handle>`.
+- Revocation is immediate: `mesh admin disable-user <handle>` also ends the streams that person has open.
+- The admin token is sent only to the relay it was saved with, unless you pass `--relay`.
+- `POST /v1/auth/pair` allows 20 attempts a minute per address and logs each failure as `pair.failed`.
 
 ## Known limitations
 

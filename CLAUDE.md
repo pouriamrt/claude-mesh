@@ -18,7 +18,7 @@ The repo is a **pnpm 10 workspace**. Node 22, 24 or 26. Run from the repo root.
 pnpm install                                   # install all workspace deps
 pnpm -r build                                  # build every package
 pnpm -r typecheck                              # tsc --noEmit across the workspace
-pnpm -r exec vitest run                        # full suite (~308 tests)
+pnpm -r exec vitest run                        # full suite (~369 tests)
 pnpm -r test:ci                                # vitest run + coverage thresholds
 
 # Scope to one package:
@@ -75,6 +75,9 @@ Every change is a TDD cycle: **failing test → RED → implement → GREEN → 
 7. **`claude mcp list` and `claude mcp get` start the agent**, call `tools/list` and kill it within ~10 ms (measured on 2.1.358). The agent waits `STREAM_START_DELAY_MS` before streaming, or that short run would take queued messages. Never call either from our own code.
 8. **Never write `~/.claude.json`.** Register through `claude mcp add`; reading the file is fine.
 9. **The CLI must not load `.env` from the current folder.** Installed globally, it would send the bearer token to whatever `MESH_RELAY` a project sets.
+10. **Tokens are checked only when a stream opens.** Any code that revokes a token or removes a user must call `fanout.disconnectUnless(...)`, or the revoked device keeps receiving messages.
+11. **The admin token goes only to `~/.claude-mesh/admin-relay`** (`resolveAdminRelayUrl`). Never use the pairing or `MESH_RELAY` for it: the machine may have joined another team.
+12. **`mesh claude` passes the channels flag as `--flag=value`.** Written as two arguments, the flag swallows a prompt that follows it.
 
 ## What *not* to do
 
