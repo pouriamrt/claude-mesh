@@ -480,7 +480,7 @@ Link the `mesh` binary so you can invoke it without `node path/to/cli.js`:
 ```bash
 # from the repo root
 cd packages/cli
-npm link         # exposes `mesh` globally
+npm install -g .   # links `mesh` to this checkout
 cd ../..
 mesh --help 2>/dev/null || mesh
 # usage: mesh <command>
