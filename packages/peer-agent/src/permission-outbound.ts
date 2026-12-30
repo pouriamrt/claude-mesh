@@ -59,6 +59,8 @@ export async function relayPermissionRequest(
     logJson('warn', 'peer.permission.outbound_no_self_handle', { request_id: p.request_id })
     return 0
   }
+  // Otherwise the person who asked could be the one to approve our answer.
+  if (p.tool_name.endsWith('__respond_to_permission')) return 0
   const targets = opts.router.pick({ excludeSelf: opts.selfHandle })
   if (!targets) return 0
 
