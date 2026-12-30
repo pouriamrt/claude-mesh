@@ -12,7 +12,7 @@ const Peers = z.array(z.object({ handle: z.string().regex(HANDLE_REGEX) }))
 
 function describe(relay: { enabled: boolean; routing: string }): string {
   if (!relay.enabled || relay.routing === 'never_relay') return 'Approvals are off: only you can allow what your Claude wants to do.'
-  const who = relay.routing.startsWith(ONE) ? relay.routing.slice(ONE.length) : relay.routing === 'ask_team' ? 'Everyone on the team' : 'Everyone in the conversation'
+  const who = relay.routing.startsWith(ONE) ? relay.routing.slice(ONE.length) : relay.routing === 'ask_team' ? 'everyone on the team' : 'everyone in the conversation'
   return `When your Claude needs permission, ${who} can allow or deny it too. You still see the question yourself, and the first answer counts.`
 }
 
