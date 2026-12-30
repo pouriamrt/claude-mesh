@@ -1,8 +1,11 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { z } from 'zod'
+import { isValidMessageId } from '@claude-mesh/shared'
 import { generateRawToken, hashToken } from '../auth/hash.ts'
 import { bearerAuth, type AuthContext } from '../auth/middleware.ts'
+import { History } from '../messages/history.ts'
 import { clientIp, rateLimit } from '../middleware/rate-limit.ts'
+import { listPeers } from './peers.ts'
 import type { Deps } from '../deps.ts'
 
 const LIFETIME_MS = { login: 2 * 60_000, session: 24 * 60 * 60_000 }
@@ -48,6 +51,31 @@ export function webRoute(deps: Deps) {
     const raw = c.req.header('authorization')!.slice('Bearer '.length)
     deps.db.prepare("DELETE FROM web_session WHERE secret_hash=? AND kind='session'").run(hashToken(raw))
     return c.json({ ok: true })
+  })
+
+  const history = new History(deps.db)
+  const reader = (c: Context<{ Variables: AuthContext }>) =>
+    ({ team_id: c.get('team_id'), human_id: c.get('human').id, handle: c.get('human').handle })
+
+  app.get('/state', auth, c => {
+    const since = c.req.query('since')
+    if (since !== undefined && !isValidMessageId(since)) return c.json({ error: 'invalid_since' }, 400)
+    const me = reader(c)
+    const { name } = deps.db.prepare('SELECT name FROM team WHERE id=?').get(me.team_id) as { name: string }
+    return c.json({
+      me: { handle: me.handle, display_name: c.get('human').display_name, admin: c.get('token').tier === 'admin' },
+      team: { name },
+      peers: listPeers(deps, me.team_id),
+      messages: since === undefined ? history.latest(me) : history.since(me, since),
+      waiting: history.waiting(me),
+      requests: history.requests(me, deps.now()),
+    })
+  })
+
+  app.get('/messages', auth, c => {
+    const { with: peer, before } = c.req.query()
+    if (!peer || !before || !isValidMessageId(before)) return c.json({ error: 'invalid_query' }, 400)
+    return c.json({ messages: history.before(reader(c), peer, before) })
   })
 
   return app
